@@ -20,6 +20,8 @@ import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
@@ -162,6 +164,51 @@ class CreditPersistenceTest {
             "SELECT amount FROM tcash WHERE operation_id=?",
             BigDecimal.class,
             request.operationId()));
+  }
+
+  @Test
+  void transferSaleAndReplayProduceOnlyOneStockAndCashMovement() {
+    String operationId = newId();
+    var request = new RequestSaleInsert(operationId, null, "TRANSFER",
+        List.of(new RequestSaleInsert.Line(productId, decimal("2"))));
+
+    var original = sales.sell(request, ACTOR);
+    assertEquals(original, sales.sell(request, ACTOR));
+
+    assertState("0.00", "8.000");
+    assertSaleRows(operationId, 1);
+    assertRows("tcash", "operation_id", operationId, 1);
+    var movement = jdbc.queryForMap("SELECT method, amount, reason FROM tcash WHERE operation_id=?", operationId);
+    assertEquals("TRANSFER", movement.get("method"));
+    assertDecimal("20.00", (BigDecimal) movement.get("amount"));
+    assertEquals("SALE", movement.get("reason"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"0", "-1", "0.5"})
+  void invalidUnitSaleDoesNotLeaveAStockMovementOrOperation(String quantity) {
+    String operationId = newId();
+    var request = new RequestSaleInsert(operationId, null, "CASH",
+        List.of(new RequestSaleInsert.Line(productId, decimal(quantity))));
+
+    assertThrows(IllegalArgumentException.class, () -> sales.sell(request, ACTOR));
+
+    assertState("0.00", "10.000");
+    assertSaleRows(operationId, 0);
+    assertRows("tcash", "operation_id", operationId, 0);
+  }
+
+  @Test
+  void payingTheExactBalanceSettlesTheDebtAndRejectsAnotherPayment() {
+    recordCreditSale();
+    var payment = paymentRequest(newId(), "70.00");
+    assertDecimal("0.00", credits.registerPayment(payment, ACTOR).remaining());
+
+    var extraPayment = paymentRequest(newId(), "0.01");
+    assertThrows(IllegalArgumentException.class, () -> credits.registerPayment(extraPayment, ACTOR));
+    assertState("0.00", "3.000");
+    assertPaymentRows(payment.operationId(), 1);
+    assertPaymentRows(extraPayment.operationId(), 0);
   }
 
   @Test
