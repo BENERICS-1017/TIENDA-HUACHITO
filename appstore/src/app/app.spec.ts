@@ -405,6 +405,10 @@ describe("App", () => {
     expect(app.message(null)).toBe("No se pudo contactar al servidor.");
     expect(app.message(new HttpErrorResponse({ status: 0 }))).toBe("No se pudo contactar al servidor.");
     expect(app.message(new HttpErrorResponse({ status: 503 }))).toContain("El servidor no pudo completar");
+    expect(app.message(new HttpErrorResponse({
+      status: 502,
+      error: { listMessage: "Respuesta inesperada" },
+    }))).toContain("El servidor no pudo completar");
   });
 
   it("ejecuta acciones una sola vez mientras están ocupadas y captura errores", async () => {
@@ -764,6 +768,8 @@ describe("App", () => {
     changeField('.cart-line:first-child input', "1.25");
     expect(confirmSale().disabled).toBe(true);
     expect(view.querySelector("#cart input")?.getAttribute("aria-invalid")).toBe("true");
+    expect(view.querySelector("#cart input")?.getAttribute("aria-describedby")).toBe("sale-quantity-error-0");
+    expect(view.querySelector("#sale-quantity-error-0")?.textContent).toContain("cantidad entera");
     expect(view.querySelector(".cart-lines")?.textContent).toContain("S/ 3,75");
     changeField('.cart-line:first-child input', "2");
     changeField('.cart-line:nth-child(2) input', "0.3755");
@@ -794,6 +800,35 @@ describe("App", () => {
       expect(confirmSale().disabled).toBe(true);
       expect(view.textContent).toContain("Venta registrada correctamente.");
     });
+  });
+
+  it("suma medio kilo a un peso editado sin invalidar una cantidad de tres decimales", () => {
+    const rice = product({ unit: "KG", price: 12 });
+    app.products = [rice];
+    app.cart = [{ productId: rice.id, quantity: 0.059 }];
+
+    app.add(rice);
+
+    expect(app.cart[0].quantity).toBe(0.559);
+    expect(app.total).toBe(6.71);
+    expect(app.canConfirmSale).toBe(true);
+  });
+
+  it("muestra el rechazo por stock insuficiente y conserva el carrito para corregirlo", async () => {
+    app.products = [product()];
+    app.add(app.products[0]);
+    vi.spyOn(window, "confirm").mockReturnValueOnce(true);
+    api.post.mockRejectedValueOnce(new HttpErrorResponse({
+      status: 400,
+      error: { listMessage: ["Stock insuficiente: Arroz"] },
+    }));
+
+    await app.sell();
+
+    expect(app.error).toBe("Stock insuficiente: Arroz");
+    expect(app.cart).toEqual([{ productId: "p1", quantity: 1 }]);
+    expect(app.pending).toBeNull();
+    expect(localStorage.getItem("store-pending-test-user")).toBeNull();
   });
 
   it("distingue una venta fiada de una compra y muestra una caja sin movimientos", async () => {
