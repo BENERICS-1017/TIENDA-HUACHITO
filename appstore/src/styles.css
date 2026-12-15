@@ -22,7 +22,7 @@
   --blue-100: #e8f2fb;
   --blue-050: #f3f8fd;
   --ink: #172b3d;
-  --muted: #6a7d8f;
+  --muted: #53687a;
   --border: #dce5ed;
   --surface: #ffffff;
   --canvas: #f3f6fa;
@@ -125,8 +125,10 @@ button:hover:not(:disabled) {
 
 button:focus-visible,
 input:focus-visible,
-select:focus-visible {
-  outline: 3px solid rgba(36, 123, 194, 0.22);
+select:focus-visible,
+summary:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--blue-700);
   outline-offset: 2px;
 }
 
@@ -222,7 +224,7 @@ select {
 }
 
 input::placeholder {
-  color: #97a8b7;
+  color: var(--muted);
 }
 
 .heading {
@@ -292,18 +294,6 @@ input::placeholder {
   font-weight: 500;
 }
 
-.product-symbol {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  place-items: center;
-  margin-bottom: 4px;
-  border-radius: 10px;
-  background: var(--blue-100);
-  color: var(--blue-700);
-  font-size: 18px;
-}
-
 .product-image {
   display: block;
   width: 100%;
@@ -329,13 +319,6 @@ input::placeholder {
 .table-image-upload {
   align-items: center;
   margin: 0;
-}
-
-.table-image-upload input {
-  width: 180px;
-  min-height: 34px;
-  padding: 5px;
-  font-size: 10px;
 }
 
 .product-thumb,
@@ -562,7 +545,7 @@ th {
   gap: 4px;
 }
 
-.credit-customer-heading b {
+.credit-customer-heading h4 {
   font-size: 16px;
 }
 
@@ -709,7 +692,7 @@ th {
   font-size: 12px;
 }
 
-.credit-page .credit-customer-heading b {
+.credit-page .credit-customer-heading h4 {
   font-size: 19px;
 }
 

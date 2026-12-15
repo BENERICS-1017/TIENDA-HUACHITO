@@ -26,16 +26,16 @@
     <button (click)="app.addPurchase()">Agregar</button>
   </div>
   @for(l of app.purchaseItems;track $index){
-  <div class="line">
+  <div class="line purchase-line">
     <span>{{app.find(l.productId)?.name}} × {{l.quantity}}</span
-    ><span>S/ {{l.cost}}</span
+    ><span>{{ l.cost | soles }}</span
     ><button class="secondary" (click)="app.purchaseItems.splice($index,1)">
       Quitar
     </button>
   </div>
   }
   <div class="total">
-    Total <strong>S/ {{app.purchaseTotal|number:'1.2-2'}}</strong>
+    Total <strong>{{ app.purchaseTotal | soles }}</strong>
   </div>
   <button
     [disabled]="app.busy||!!app.pending||!app.supplier||!app.purchaseItems.length"

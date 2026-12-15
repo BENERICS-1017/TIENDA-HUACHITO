@@ -1,19 +1,20 @@
 @let app = state();
 <ng-template #productCard let-product let-bestSeller="bestSeller">
   <button
+    type="button"
     class="product"
     (click)="app.add(product)"
-    [disabled]="product.stock <= 0"
+    [disabled]="app.busy || product.stock <= 0"
   >
     @if (product.imageUrl) {
     <img
       class="product-image"
       [src]="product.imageUrl"
-      [alt]="product.name"
+      alt=""
       loading="lazy"
     />
     } @else {
-    <span class="product-symbol" aria-hidden="true">▦</span>
+    <span class="product-image product-symbol" aria-hidden="true">▦</span>
     }
     <b>{{ product.name }}</b>
     @if (bestSeller) {
@@ -22,22 +23,28 @@
     <small>{{ product.category }}</small>
     }
     <span class="product-price"
-      >S/ {{ product.price | number:'1.2-2' }} @if (!bestSeller) {
+      >{{ product.price | soles }}
       <small>/ {{ product.unit }}</small>
-      }</span
+      </span
     >
-    <small [class.low]="product.stock <= 3">Stock: {{ product.stock }}</small>
+    <small [class.low]="product.stock <= 3">
+      {{ product.stock <= 0 ? 'Agotado' : 'Stock: ' + (product.stock | number:'1.0-3') + ' ' + product.unit }}
+    </small>
   </button>
 </ng-template>
 <div class="heading">
   <div>
-    <span class="section-kicker">PUNTO DE VENTA</span>
     <h2>Venta rápida</h2>
     <p>Busca un producto o escanea su código. Agrega al carrito y cobra.</p>
   </div>
-  <button class="secondary" (click)="app.refresh()">Actualizar catálogo</button>
+  <button class="secondary" [disabled]="app.busy" (click)="app.refreshCatalog()">Actualizar catálogo</button>
 </div>
 <div class="split sale-layout">
+  @if (app.cart.length) {
+    <a class="cart-shortcut" href="#cart">
+      Ver carrito ({{ app.cart.length }}) <strong>{{ app.total | soles }}</strong>
+    </a>
+  }
   <section class="catalog-panel">
     <div class="fields">
       <label
@@ -49,6 +56,7 @@
       /></label>
       <label
         >Código de barras<input
+          [disabled]="app.busy"
           [(ngModel)]="app.barcode"
           (keyup.enter)="app.scan()"
           placeholder="Escanea y presiona Enter"
@@ -82,13 +90,14 @@
         [ngTemplateOutlet]="productCard"
         [ngTemplateOutletContext]="{ $implicit: p }"
       />
+      } @empty {
+        <p class="empty-state">No hay productos que coincidan con la búsqueda.</p>
       }
     </div>
   </section>
-  <section class="cart cart-panel">
+  <section class="cart cart-panel" id="cart" tabindex="-1">
     <div class="cart-heading">
       <div>
-        <span class="section-kicker">RESUMEN</span>
         <h3>Tu venta</h3>
       </div>
       <span class="cart-count"
@@ -101,32 +110,47 @@
       <span aria-hidden="true">＋</span><b>Carrito vacío</b>
       <small>Elige productos del catálogo para comenzar.</small>
     </div>
-    } @for(l of app.cart;track l.productId;let i=$index){
-    <div class="line">
-      <span class="line-name"
-        >{{app.find(l.productId)?.name}}<small
-          >S/ {{app.find(l.productId)?.price|number:'1.2-2'}} c/u</small
-        ></span
-      ><input
-        aria-label="Cantidad"
-        type="number"
-        min="0.001"
-        [step]="app.find(l.productId)?.unit==='KG'?0.001:1"
-        [(ngModel)]="l.quantity"
-      /><button
-        class="remove-line"
-        aria-label="Quitar producto"
-        (click)="app.remove(i)"
-      >
-        ×
-      </button>
-    </div>
+    } @else {
+      <ul class="cart-lines">
+        @for (line of app.cart; track line.productId; let i = $index) {
+          @let product = app.find(line.productId);
+          @let byWeight = product?.unit === 'KG';
+          @let validQuantity = app.saleQuantityValid(line);
+          <li class="line cart-line">
+            <div class="line-name">
+              {{ product?.name ?? 'Producto no disponible' }}
+              <small>{{ product?.price | soles }} / {{ product?.unit }}</small>
+              <small>Subtotal: <b>{{ (validQuantity ? app.saleSubtotal(line) : null) | soles }}</b></small>
+            </div>
+            <label>
+              Cant. ({{ product?.unit ?? '—' }})
+              <input
+                type="number"
+                [attr.inputmode]="byWeight ? 'decimal' : 'numeric'"
+                [attr.aria-label]="'Cantidad de ' + (product?.name ?? 'producto')"
+                [attr.aria-invalid]="!validQuantity"
+                [min]="byWeight ? 0.001 : 1"
+                [step]="byWeight ? 0.001 : 1"
+                [disabled]="app.busy"
+                [(ngModel)]="line.quantity"
+              />
+            </label>
+            <button type="button" class="remove-line" [disabled]="app.busy" [attr.aria-label]="'Quitar ' + (product?.name ?? 'producto')" (click)="app.remove(i)">×</button>
+            @if (!validQuantity) {
+              <small class="line-error">
+                {{ !product ? 'Quita este producto para continuar.' : byWeight ? 'Ingresa un peso positivo con hasta 3 decimales.' : 'Ingresa una cantidad entera positiva.' }}
+              </small>
+            }
+          </li>
+        }
+      </ul>
     }
     <div class="total">
-      <span>Total</span><strong>S/ {{app.total|number:'1.2-2'}}</strong>
+      <span>Total</span><strong>{{ app.total | soles }}</strong>
     </div>
     <label
       >Forma de pago<select
+        [disabled]="app.busy"
         [ngModel]="app.method"
         (ngModelChange)="app.paymentMethodChanged($event)"
       >
@@ -138,6 +162,7 @@
     <label
       >Buscar cliente<input
         type="search"
+        [disabled]="app.busy"
         [ngModel]="app.saleCustomerQuery"
         (ngModelChange)="app.searchSaleCustomers($event)"
         placeholder="Nombre o teléfono"
@@ -148,18 +173,19 @@
     } @if(app.saleCustomerQuery.trim().length>=2){
     <div
       class="customer-results"
-      role="listbox"
+      role="group"
       aria-label="Resultados de clientes"
     >
       @for(c of app.saleCustomerMatches;track c.id){<button
+        type="button"
+        [disabled]="app.busy"
         class="customer-option"
         [class.chosen]="app.customerId===c.id"
-        role="option"
-        [attr.aria-selected]="app.customerId===c.id"
+        [attr.aria-pressed]="app.customerId===c.id"
         (click)="app.customerId=c.id"
       >
         <span><b>{{c.name}}</b><small>{{c.phone||'Sin teléfono'}}</small></span
-        ><strong>Deuda S/ {{c.balance|number:'1.2-2'}}</strong></button
+        ><strong>Deuda {{ c.balance | soles }}</strong></button
       >} @if(!app.saleCustomerMatches.length){
       <p class="search-hint">No se encontraron clientes activos.</p>
       }
@@ -168,12 +194,11 @@
     <p class="selected-customer">
       Cliente seleccionado: {{app.selectedSaleCustomer?.name}}
     </p>
+    } @else {
+    <p class="search-hint">Selecciona un cliente para registrar la venta fiada.</p>
     } }
-    <p-button
-      label="Confirmar venta"
-      [disabled]="app.busy||!!app.pending||!app.cart.length||(app.method==='CREDIT'&&!app.customerId)"
-      (onClick)="app.sell()"
-      styleClass="wide"
-    ></p-button>
+    <button type="button" class="wide" [disabled]="!app.canConfirmSale" (click)="app.sell()">
+      {{ app.busy && app.pending?.path === 'sale/insert' ? 'Registrando venta…' : 'Confirmar venta' }}
+    </button>
   </section>
 </div>
