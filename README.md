@@ -4,6 +4,8 @@ Proyecto académico y prototipo de implementación local. Referencia: `Desarroll
 
 ## Arquitectura del backend
 
+Consulta el [mapa de arquitectura, integraciones y configuración](docs/ARQUITECTURA.md) para seguir una operación desde Angular hasta MariaDB.
+
 Las rutas REST y permisos están en `controller/`; `BusinessStore` conserva una fachada compatible con los controladores y delega los casos de uso a servicios de productos, clientes, ventas, créditos e inventario/caja en `business/`. `StoreSupport` concentra validaciones y operaciones transaccionales compartidas. Las consultas y escrituras SQL usan operaciones con nombre en `repository/`; las lecturas del catálogo usan JPA. `dto/request/` y `dto/response/` definen los contratos de entrada y salida, incluidos historiales y reportes, conservando el JSON existente para no alterar los consumidores. La autenticación y autorización de roles se aplica mediante Spring Security y Keycloak.
 
 El frontend organiza cada función en una página standalone (`pages/`) y usa Angular Router para las rutas `/sale`, `/product`, `/purchase`, `/credit`, `/inventory`, `/cash` y `/seller`. El componente raíz conserva la sesión y el estado compartido de las operaciones; los formularios y acciones de cada sección están aislados en su página.
@@ -53,11 +55,15 @@ docker compose -f docker-compose.yml -f docker-compose.lan.yml up -d --build
 
 ## 3. Prueba funcional con datos ficticios
 
+Para presentar el proyecto, sigue el [recorrido de demostración](docs/DEMOSTRACION.md) con una instancia separada, cuentas ficticias y reportes preparados.
+
 - Registrar producto Galleta, unidad, precio S/1, costo S/0.60, stock 50; Gaseosa S/3, costo S/2, stock 50.
 - Registrar cliente de prueba y un producto con precio S/70, stock 2. Vender una unidad fiada; la deuda debe ser S/70 y el stock 1, sin ingreso en caja. En el celular registrar abono S/30 efectivo; saldo S/40, ingreso S/30, ventas del día S/70, sin cambio de stock. Probar otro pago de S/50: debe rechazar. Reintentar misma operación con identificador idéntico: no duplicar. Probar dos ventas concurrentes con stock 1. Probar desconexión y reintento.
 - Registrar compra de productos y comprobar costo promedio ponderado, movimiento y egreso. Registrar venta por peso (0.833 kg a S/12 = S/10 redondeado), y comprobar stock. Registrar ajuste por merma. Consultar resumen de caja, separado por efectivo y transferencia.
 
 ## 4. Respaldo y límites
+
+El [procedimiento de respaldo y recuperación](docs/RESPALDO.md) describe los archivos que se deben conservar y cómo verificar una restauración aislada.
 
 `powershell -ExecutionPolicy Bypass -File .\backup.ps1` crea copia de ambas bases. Programar una tarea diaria y copiarla a medio externo cifrado, probar restauración en entorno separado. Configurar inicio automático de Docker Desktop, verificar arranque y disponibilidad al reiniciar Windows. Estos pasos no están automatizados ni verificados. Mantener credenciales protegidas. Para cambios de esquema futuros usar migraciones; el SQL inicial se ejecuta solo con volumen vacío.
 
@@ -65,4 +71,4 @@ MVP: catálogo, edición de precio y stock, compras al contado (proveedor como t
 
 ## 5. Pruebas y revisión
 
-`docker compose build` compila backend/frontend. En entorno con Java 25 y Node 24: `cd apistore; .\mvnw.cmd verify` y `cd appstore; npm ci; npm run test:coverage`. Los tests incluidos son básicos; las pruebas integradas se describen en docs. En el entorno de generación no había Docker, Java 25 ni acceso a repositorios de dependencias, por tanto no se pudo ejecutar la compilación completa ni levantar la aplicación. No se garantiza el arranque hasta validar esos pasos en Windows.
+`docker compose build` compila ambos módulos. La [guía de verificación](docs/VERIFICACION.md) indica cómo ejecutar Vitest, JUnit y SonarQube y cómo separar las pruebas de carga de lectura de los escenarios de concurrencia con datos ficticios.
