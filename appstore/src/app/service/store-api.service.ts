@@ -9,9 +9,9 @@ import {
 @Injectable({ providedIn: "root" })
 export class StoreApiService {
   private http = inject(HttpClient);
-  async get<T>(path: string) {
+  async get<T>(path: string, params?: HttpParams) {
     return (
-      await firstValueFrom(this.http.get<ResponseGeneric<T>>("/api/" + path))
+      await firstValueFrom(this.http.get<ResponseGeneric<T>>("/api/" + path, { params }))
     ).data;
   }
   async searchProducts(query: ProductSearchQuery) {
@@ -21,14 +21,7 @@ export class StoreApiService {
         params = params.set(key, String(value));
       }
     });
-    return (
-      await firstValueFrom(
-        this.http.get<ResponseGeneric<ProductSearchPage>>(
-          "/api/product/search",
-          { params },
-        ),
-      )
-    ).data;
+    return this.get<ProductSearchPage>("product/search", params);
   }
   async post<T>(path: string, body: unknown) {
     return (
@@ -41,13 +34,6 @@ export class StoreApiService {
   async uploadProductImage<T>(productId: string, image: File) {
     const form = new FormData();
     form.append("image", image);
-    return (
-      await firstValueFrom(
-        this.http.post<ResponseGeneric<T>>(
-          "/api/product/" + encodeURIComponent(productId) + "/image",
-          form,
-        ),
-      )
-    ).data;
+    return this.post<T>("product/" + encodeURIComponent(productId) + "/image", form);
   }
 }
