@@ -1,0 +1,63 @@
+@let app = state();
+@if(app.auth.admin){
+<div class="heading">
+  <div><span class="section-kicker">ACCESOS DEL EQUIPO</span><h2>Gestión de vendedores</h2>
+  <p>Administra el acceso del equipo desde el mismo panel.</p></div>
+</div>
+<section class="switch-panel">
+  <div><span class="switch-icon">↔</span><span><b>¿Necesitas usar otra cuenta?</b><small>Cambia de vendedor cerrando la sesión actual e ingresando con otra cuenta.</small></span></div>
+  <button class="secondary" (click)="app.logout()">Cambiar vendedor</button>
+</section>
+<section class="seller-panel">
+  <div class="heading">
+    <div>
+      <h3>Agregar vendedor</h3>
+      <p>La cuenta tendrá únicamente el rol de vendedor.</p>
+    </div>
+    <span class="seller-badge">ADMINISTRACIÓN</span>
+  </div>
+  <form (ngSubmit)="app.createSeller()" class="seller-form">
+    <label
+      >Nombre completo<input
+        name="name"
+        autocomplete="name"
+        required
+        maxlength="100"
+        [(ngModel)]="app.seller.name"
+    /></label>
+    <label
+      >Usuario<input
+        name="username"
+        autocomplete="username"
+        required
+        minlength="3"
+        maxlength="80"
+        pattern="^[A-Za-z0-9._-]+$"
+        [(ngModel)]="app.seller.username"
+    /></label>
+    <label
+      >Correo electrónico<input
+        name="email"
+        type="email"
+        autocomplete="email"
+        required
+        maxlength="254"
+        [(ngModel)]="app.seller.email"
+    /></label>
+    <label
+      >Contraseña temporal<input
+        name="password"
+        type="password"
+        autocomplete="new-password"
+        required
+        minlength="12"
+        maxlength="128"
+        [(ngModel)]="app.seller.password"
+      /><small
+        >Mínimo 12 caracteres. Se solicitará cambiarla en el primer
+        ingreso.</small
+    ></label>
+    <button type="submit" [disabled]="app.busy">Crear vendedor</button>
+  </form>
+</section>
+}
