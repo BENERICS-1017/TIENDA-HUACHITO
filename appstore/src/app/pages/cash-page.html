@@ -1,77 +1,126 @@
 @let app = state();
-<h2>Caja y reportes</h2>
-<section class="fields">
-  <label>Fecha<input type="date" [(ngModel)]="app.date" /></label
-  ><button (click)="app.loadSummary()">Consultar</button>
-</section>
-@if(app.summary){
-<div class="metrics">
-  <section>
-    <small>Ventas del día</small>
-    <h2>S/ {{app.summary['sales']['total']|number:'1.2-2'}}</h2>
-  </section>
-  <section>
-    <small>Utilidad bruta estimada</small>
-    <h2>S/ {{app.summary['profit']['gross']|number:'1.2-2'}}</h2>
-  </section>
-</div>
+<div class="heading"><h2>Caja y reportes</h2></div>
 <section>
-  <h3>Flujo del día (no saldo físico inicial)</h3>
-  <div class="scroll">
-    <table>
-      <tr>
-        <th>Método</th>
-        <th>Ingresos</th>
-        <th>Egresos</th>
-        <th>Neto</th>
-      </tr>
-      @for(c of app.summary['cash'];track c['method']){
-      <tr>
-        <td>{{c['method']}}</td>
-        <td>{{c['income']}}</td>
-        <td>{{c['expense']}}</td>
-        <td>{{c['net']}}</td>
-      </tr>
-      }
-    </table>
-  </div>
-  <h3>Movimientos</h3>
-  @for(m of app.summary['movements'];track m['id']){
-  <div class="record">
-    {{m['created_at']}} · {{m['reason']}} · {{m['method']}} · S/
-    {{m['amount']}}
-  </div>
-  }
+  <form class="fields report-filter" (ngSubmit)="app.loadSummary()">
+    <label>Fecha del reporte<input type="date" name="date" [(ngModel)]="app.date" required /></label>
+    <button type="submit" [disabled]="app.busy || !app.date">Consultar</button>
+  </form>
 </section>
+
+@if (app.summary; as summary) {
+  <h3>Resumen del {{ app.summaryDate | limaDate }}</h3>
+  <div class="metrics cash-metrics">
+    <section>
+      <h4>Ventas del día</h4>
+      <strong>{{ summary['sales']['total'] | soles }}</strong>
+      <p>Incluye ventas cobradas y fiadas.</p>
+    </section>
+    <section>
+      <h4>Ingresos en caja</h4>
+      <strong>{{ app.cashIncome | soles }}</strong>
+      <p>Incluye ventas cobradas y abonos; excluye ventas fiadas.</p>
+    </section>
+    <section>
+      <h4>Utilidad bruta estimada</h4>
+      <strong>{{ summary['profit']['gross'] | soles }}</strong>
+      <p>Ventas menos costo de los productos vendidos. No es ganancia neta.</p>
+    </section>
+  </div>
+
+  <section>
+    <h3>Flujo del día</h3>
+    <p class="muted">Movimientos registrados por forma de pago, sin incluir el saldo inicial.</p>
+    @if (summary['cash'].length) {
+      <div class="scroll">
+        <table class="cash-flow">
+          <thead>
+            <tr>
+              <th scope="col">Forma de pago</th>
+              <th scope="col" class="numeric">Ingresos</th>
+              <th scope="col" class="numeric">Egresos</th>
+              <th scope="col" class="numeric">Neto</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of summary['cash']; track row['method']) {
+              <tr>
+                <th scope="row">{{ row['method'] | paymentLabel }}</th>
+                <td class="numeric income">{{ row['income'] | soles }}</td>
+                <td class="numeric expense">{{ row['expense'] | soles }}</td>
+                <td class="numeric"><b>{{ row['net'] | soles }}</b></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <p class="empty-state">No hay ingresos ni egresos en esta fecha.</p>
+    }
+  </section>
+
+  <section>
+    <h3>Movimientos de caja</h3>
+    @for (movement of summary['movements']; track movement['id']) {
+      @let isExpense = movement['amount'] < 0;
+      <div class="record transaction">
+        <div>
+          <b>{{ movement['reason'] === 'SALE' ? 'Venta cobrada' : movement['reason'] === 'CREDIT_PAYMENT' ? 'Abono de fiado' : movement['reason'] === 'PURCHASE' ? 'Compra' : movement['reason'] }}</b>
+          <small>{{ movement['created_at'] | limaDate }} · {{ movement['method'] | paymentLabel }}</small>
+        </div>
+        <div class="transaction-amount" [class.expense]="isExpense" [class.income]="!isExpense">
+          <small>{{ isExpense ? 'Egreso' : 'Ingreso' }}</small>
+          <b>{{ movement['amount'] | soles }}</b>
+        </div>
+      </div>
+    } @empty {
+      <p class="empty-state">No se registraron movimientos de caja en esta fecha.</p>
+    }
+  </section>
+} @else if (!app.busy) {
+  <p class="empty-state">Consulta una fecha para ver el resumen de caja.</p>
 }
+
 <section>
-  <h3>Otro egreso</h3>
-  <div class="fields">
-    <label
-      >Monto<input type="number" step="0.01" [(ngModel)]="app.expense"
-    /></label>
-    <label>Motivo<input [(ngModel)]="app.expenseReason" /></label>
-    <label
-      >Método<select [(ngModel)]="app.expenseMethod">
+  <h3>Registrar egreso</h3>
+  <form class="fields" (ngSubmit)="app.addExpense()">
+    <label>Monto (S/)<input name="amount" type="number" min="0.01" step="0.01" [(ngModel)]="app.expense" required /></label>
+    <label>Motivo<input name="reason" [(ngModel)]="app.expenseReason" maxlength="150" required /></label>
+    <label>
+      Forma de pago
+      <select name="method" [(ngModel)]="app.expenseMethod">
         <option value="CASH">Efectivo</option>
         <option value="TRANSFER">Transferencia</option>
-      </select></label
-    >
-    <button
-      [disabled]="app.busy||!!app.pending||app.expense<=0||!app.expenseReason"
-      (click)="app.addExpense()"
-    >
+      </select>
+    </label>
+    <button type="submit" [disabled]="app.busy || !!app.pending || !(app.expense > 0) || !app.expenseReason.trim()">
       Registrar egreso
     </button>
-  </div>
+  </form>
 </section>
+
 <section>
   <h3>Historial de operaciones</h3>
-  <button (click)="app.loadHistory('sale')">Ventas</button>
-  <button (click)="app.loadHistory('purchase')">Compras</button>
-  @if(app.historyKind!=='stock'){@for(h of app.history;track h['id']){
-  <div class="record">
-    {{h['created_at']}} · S/ {{h['total']}} · {{h['method']||h['supplier']}}
+  <p class="muted">Operaciones recientes, independientemente de la fecha del reporte.</p>
+  <div class="credit-tabs" role="group" aria-label="Tipo de operación">
+    <button type="button" [class.selected]="app.historyKind === 'sale'" [attr.aria-pressed]="app.historyKind === 'sale'" [disabled]="app.busy" (click)="app.loadHistory('sale')">Ventas</button>
+    <button type="button" [class.selected]="app.historyKind === 'purchase'" [attr.aria-pressed]="app.historyKind === 'purchase'" [disabled]="app.busy" (click)="app.loadHistory('purchase')">Compras</button>
   </div>
-  }}
+  @if (app.historyKind === 'sale' || app.historyKind === 'purchase') {
+    @for (entry of app.history; track entry['id']) {
+      <div class="record transaction">
+        <div>
+          <b>{{ app.historyKind === 'sale' ? (entry['method'] | paymentLabel) : (entry['supplier'] || 'Sin proveedor') }}</b>
+          <small>{{ entry['created_at'] | limaDate }}</small>
+        </div>
+        <div class="transaction-amount" [class.expense]="entry['method'] === 'CREDIT'">
+          @if (entry['method'] === 'CREDIT') { <small>No ingresó a caja</small> }
+          <b>{{ entry['total'] | soles }}</b>
+        </div>
+      </div>
+    } @empty {
+      <p class="empty-state">{{ app.historyKind === 'sale' ? 'No hay ventas registradas.' : 'No hay compras registradas.' }}</p>
+    }
+  } @else {
+    <p class="empty-state">Selecciona Ventas o Compras para consultar el historial.</p>
+  }
 </section>

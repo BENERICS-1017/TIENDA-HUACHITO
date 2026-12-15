@@ -1,5 +1,6 @@
-@let app = state(); @if(app.view==='product'){
-<h2>Productos</h2>
+@let app = state();
+<div class="heading"><h2>{{ app.view === 'inventory' ? 'Inventario' : 'Productos' }}</h2></div>
+@if(app.view==='product'){
 <section>
   <h3>Nuevo producto</h3>
   <form (ngSubmit)="app.saveProduct()" class="fields">
@@ -55,13 +56,14 @@
     /></label>
     <label
       >Foto del producto (opcional)<input
+        class="file-picker"
         type="file"
         accept="image/png,image/jpeg"
         (change)="app.selectNewProductImage($event)"
-    /></label>
-    @if(app.newProductImage){<small
-      >Seleccionada: {{app.newProductImage.name}}</small
-    >}
+      />
+      <small>JPG o PNG, hasta 5 MB.</small>
+      @if(app.newProductImage){<small>{{app.newProductImage.name}}</small>}
+    </label>
     <button type="submit" [disabled]="app.busy||!!app.pending">
       Guardar producto
     </button>
@@ -127,30 +129,36 @@
 <section>
   <h3>Existencias</h3>
   <div class="scroll">
-    <table>
-      <thead>
-        <tr>
-          <th>Producto</th>
-          <th>Unidad</th>
-          <th>Stock</th>
-          <th>Precio</th>
-          <th>Costo promedio</th>
+    <table class="inventory-table" role="table" aria-label="Existencias de productos">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th role="columnheader" scope="col">Producto</th>
+          <th role="columnheader" scope="col">Unidad</th>
+          <th role="columnheader" scope="col" class="numeric">Stock</th>
+          <th role="columnheader" scope="col" class="numeric">Precio</th>
+          <th role="columnheader" scope="col" class="numeric">Costo promedio</th>
           @if(app.auth.admin){
-          <th>Imagen</th>
-          <th>Acciones</th>
+          <th role="columnheader" scope="col">Imagen</th>
+          <th role="columnheader" scope="col">Acciones</th>
           }
         </tr>
       </thead>
-      <tbody>
+      <tbody role="rowgroup">
         @for(p of app.productSearchItems;track p.id){
-        <tr>
-          <td>{{p.name}}</td>
-          <td>{{p.unit}}</td>
-          <td [class.low]="p.stock<=3">{{p.stock}}</td>
-          <td>S/ {{p.price|number:'1.2-2'}}</td>
-          <td>S/ {{p.cost|number:'1.2-4'}}</td>
+        <tr role="row">
+          <th role="rowheader" scope="row" class="inventory-name">{{ p.name }}</th>
+          <td role="cell"><span class="mobile-label" aria-hidden="true">Unidad</span>{{ p.unit }}</td>
+          <td role="cell" class="numeric">
+            <span class="mobile-label" aria-hidden="true">Stock</span>
+            <span [class.status-tag]="p.stock <= 3" [class.expense]="p.stock <= 3">
+              {{ p.stock | number:'1.0-3' }}
+              @if (p.stock <= 3) { · {{ p.stock <= 0 ? 'Agotado' : 'Bajo' }} }
+            </span>
+          </td>
+          <td role="cell" class="numeric"><span class="mobile-label" aria-hidden="true">Precio</span>{{ p.price | soles }}</td>
+          <td role="cell" class="numeric"><span class="mobile-label" aria-hidden="true">Costo promedio</span>{{ p.cost | soles }}</td>
           @if(app.auth.admin){
-          <td>
+          <td role="cell">
             <label class="table-image-upload">
               @if(p.imageUrl){<img
                 class="product-thumb"
@@ -164,13 +172,15 @@
               >}
               <input
                 type="file"
+                [disabled]="app.busy"
                 accept="image/png,image/jpeg"
                 [attr.aria-label]="'Cambiar imagen de '+p.name"
                 (change)="app.uploadProductImage(p.id,$event)"
               />
+              <span class="upload-caption">{{ p.imageUrl ? 'Cambiar foto' : 'Añadir foto' }}</span>
             </label>
           </td>
-          <td>
+          <td role="cell">
             <button
               class="secondary"
               type="button"
@@ -184,11 +194,11 @@
         }
       </tbody>
     </table>
-    @if(!app.productSearchItems.length){
-    <p>No se encontraron productos con esos filtros.</p>
+    @if(!app.productSearchItems.length && !app.busy){
+    <p class="empty-state">No se encontraron productos con esos filtros.</p>
     }
   </div>
-  <div class="heading">
+  <div class="pagination" role="group" aria-label="Páginas de productos">
     <button
       class="secondary"
       type="button"
@@ -255,8 +265,9 @@
   </form>
 </section>
 } @if(app.view==='inventory'){
-<h2>Ajuste de inventario</h2>
-<section class="fields">
+<section>
+  <h3>Ajuste de inventario</h3>
+  <div class="fields">
   <label
     >Producto<select [(ngModel)]="app.adjustProduct">
       <option value="">Seleccionar</option>
@@ -278,27 +289,34 @@
   >
     Registrar ajuste
   </button>
+  </div>
 </section>
 <section>
-  <h3>Últimos movimientos</h3>
-  <button (click)="app.loadHistory('stock')">Actualizar</button>
+  <div class="heading">
+    <h3>Últimos movimientos</h3>
+    <button class="secondary" [disabled]="app.busy" (click)="app.loadHistory('stock')">Actualizar</button>
+  </div>
+  @if (app.historyKind === 'stock' && app.history.length) {
   <div class="scroll">
-    <table>
+    <table class="stock-history">
       <tr>
         <th>Fecha</th>
         <th>Producto</th>
-        <th>Cantidad</th>
+        <th class="numeric">Cantidad</th>
         <th>Motivo</th>
       </tr>
       @for(h of app.history;track h['id']){
       <tr>
-        <td>{{h['created_at']}}</td>
+        <td>{{ h['created_at'] | limaDate }}</td>
         <td>{{h['name']}}</td>
-        <td>{{h['quantity']}}</td>
+        <td class="numeric">{{ h['quantity'] | number:'1.0-3' }}</td>
         <td>{{h['reason']}}</td>
       </tr>
       }
     </table>
   </div>
+  } @else if (!app.busy) {
+    <p class="empty-state">{{ app.historyKind === 'stock' ? 'No hay movimientos de inventario.' : 'Actualiza para consultar los movimientos.' }}</p>
+  }
 </section>
 }

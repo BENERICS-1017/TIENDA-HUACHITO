@@ -100,6 +100,8 @@
 <nav class="main-nav" aria-label="Secciones principales">
   @for(m of menu;track m[0]){<button
     [class.selected]="view===m[0]"
+    [attr.aria-current]="view===m[0] ? 'page' : null"
+    [disabled]="busy"
     (click)="switch(m[0])"
   >
     {{m[1]}}</button
@@ -110,13 +112,16 @@
   <div class="error" role="alert">{{error}}</div>
   }@if(notice){
   <div class="notice" role="status">{{notice}}</div>
-  } @if(pending){
-  <div class="error">
+  } @if(pending && !busy){
+  <div class="error" role="alert">
     Operación sin confirmación. No la vuelvas a ingresar.
-    <button (click)="retry()" [disabled]="busy">
+    <button (click)="retry()">
       Consultar / reintentar misma operación
     </button>
   </div>
+  }
+  @if (busy) {
+    <p class="loading-status" role="status">Procesando…</p>
   }
   <router-outlet [routerOutletData]="this"></router-outlet>
 </main>

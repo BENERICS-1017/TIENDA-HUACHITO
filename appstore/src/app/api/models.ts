@@ -86,4 +86,16 @@ export interface SaleLine {
   quantity: number;
   cost?: number;
 }
+export interface CashSummary {
+  sales: { total: number };
+  profit: { gross: number };
+  cash: { method: string; income: number; expense: number; net: number }[];
+  movements: {
+    id: string;
+    created_at: string | null;
+    method: string;
+    reason: string;
+    amount: number;
+  }[];
+}
 export type Row = Record<string, any>;

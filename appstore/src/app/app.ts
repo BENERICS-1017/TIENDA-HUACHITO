@@ -1,5 +1,6 @@
 import { Component, inject, ChangeDetectorRef } from "@angular/core";
 import { CommonModule } from "@angular/common";
+import { HttpErrorResponse } from "@angular/common/http";
 import { FormsModule } from "@angular/forms";
 import { ButtonModule } from "primeng/button";
 import { Router, RouterOutlet } from "@angular/router";
@@ -10,6 +11,7 @@ import {
   ProductSearchPage,
   TopProduct,
   Customer,
+  CashSummary,
   CreditAccount,
   CreditPayment,
   CreditSale,
@@ -84,9 +86,10 @@ export class App {
     month: "2-digit",
     day: "2-digit",
   }).format(new Date());
-  summary: Row | null = null;
+  summary: CashSummary | null = null;
+  summaryDate = "";
   history: Row[] = [];
-  historyKind = "sale";
+  historyKind: "sale" | "purchase" | "stock" | null = null;
   adjustProduct = "";
   adjustQty = 0;
   reason = "";
@@ -292,9 +295,29 @@ export class App {
   }
   get total() {
     return this.cart.reduce(
-      (s, l) => s + lineTotal(l.quantity, this.find(l.productId)?.price ?? 0),
+      (sum, line) => sum + this.saleSubtotal(line),
       0,
     );
+  }
+  saleSubtotal(line: SaleLine) {
+    return lineTotal(line.quantity, this.find(line.productId)?.price ?? 0);
+  }
+  saleQuantityValid(line: SaleLine) {
+    const product = this.find(line.productId);
+    const quantity = line.quantity;
+    const scale = product?.unit === "KG" ? 1000 : 1;
+    return !!product && Number.isFinite(quantity) && quantity > 0 &&
+      quantity <= 99999999 && Math.round(quantity * scale) / scale === quantity;
+  }
+  get canConfirmSale() {
+    const validPayment = this.method === "CREDIT"
+      ? this.selectedSaleCustomer?.active
+      : this.method === "CASH" || this.method === "TRANSFER";
+    return !this.busy && !this.pending && this.cart.length > 0 &&
+      validPayment && this.cart.every((line) => this.saleQuantityValid(line));
+  }
+  get cashIncome() {
+    return this.summary?.cash.reduce((total, row) => total + row.income, 0) ?? 0;
   }
   get purchaseTotal() {
     return this.purchaseItems.reduce(
@@ -329,7 +352,7 @@ export class App {
       if (p) this.pending = JSON.parse(p);
       await this.refresh();
       this.ready = true;
-      if (this.view === "cash") await this.getSummary();
+      if (this.view === "cash") await this.loadSummary();
       if (this.view === "inventory") await this.loadHistory("stock");
     } catch (e) {
       this.error = this.message(e);
@@ -343,15 +366,21 @@ export class App {
       this.api.get<Customer[]>("customer/getall"),
       this.api.get<TopProduct[]>("sale/top-products"),
     ]);
-    if (this.view === "product") await this.fetchProductSearch();
+    if (this.view === "product" || this.view === "inventory") await this.fetchProductSearch();
     this.cdr.markForCheck();
   }
+  async refreshCatalog() {
+    await this.run(() => this.refresh());
+  }
   message(e: any) {
-    return (
-      e?.error?.listMessage?.join(" ") ??
-      e?.message ??
-      "No se pudo contactar al servidor."
-    );
+    const detail = e?.error?.listMessage?.join(" ");
+    if (detail) return detail;
+    if (e instanceof HttpErrorResponse && e.status !== 0) {
+      return "El servidor no pudo completar la solicitud. Intenta de nuevo.";
+    }
+    return e instanceof HttpErrorResponse
+      ? "No se pudo contactar al servidor."
+      : e?.message ?? "No se pudo contactar al servidor.";
   }
   async run(fn: () => Promise<void>) {
     if (this.busy) return;
@@ -373,7 +402,7 @@ export class App {
     this.error = "";
     this.notice = "";
     await this.router.navigateByUrl("/" + v);
-    if (v === "product") await this.loadProductSearch();
+    if (v === "product" || v === "inventory") await this.loadProductSearch();
     if (v === "cash") await this.loadSummary();
     if (v === "inventory") await this.loadHistory("stock");
   }
@@ -465,7 +494,9 @@ export class App {
     if (p.path === "purchase/insert") this.purchaseItems = [];
     if (p.path === "credit/payment/insert") this.payment = 0;
     if (p.path === "product/update") this.cancelProductEdit();
-    this.notice = "Operación confirmada por el servidor.";
+    this.notice = p.path === "sale/insert"
+      ? "Venta registrada correctamente."
+      : "Operación confirmada por el servidor.";
     try {
       await this.refresh();
       if (this.view === "credit" && this.selected) await this.getCredit();
@@ -483,7 +514,7 @@ export class App {
     await this.run(() => this.sendPending());
   }
   async sell() {
-    if (!this.cart.length || !confirm("¿Confirmar venta?")) return;
+    if (!this.canConfirmSale || !confirm("¿Confirmar venta?")) return;
     await this.write("sale/insert", {
       items: this.cart,
       method: this.method,
@@ -634,18 +665,22 @@ export class App {
     });
   }
   async getCredit() {
-    this.credit = this.selected
+    const selected = this.selected;
+    const credit = selected
       ? await this.api.get<CreditAccount>(
-          "credit/getbycustomer/" + encodeURIComponent(this.selected),
+          "credit/getbycustomer/" + encodeURIComponent(selected),
         )
       : null;
+    if (selected === this.selected) this.credit = credit;
   }
   async loadCredit() {
     await this.run(() => this.getCredit());
   }
   async selectCreditCustomer(customer: Customer) {
+    if (this.busy) return;
+    this.credit = null;
+    this.payment = 0;
     this.selected = customer.id;
-    this.creditCustomerQuery = customer.name;
     await this.loadCredit();
   }
   searchCreditCustomers(query: string) {
@@ -693,19 +728,22 @@ export class App {
       });
   }
   async getSummary() {
-    this.summary = await this.api.get<Row>(
-      "cash/summary?date=" + encodeURIComponent(this.date),
+    const date = this.date;
+    this.summary = await this.api.get<CashSummary>(
+      "cash/summary?date=" + encodeURIComponent(date),
     );
+    this.summaryDate = date;
   }
   async loadSummary() {
     await this.run(() => this.getSummary());
   }
-  async loadHistory(kind: string) {
-    this.historyKind = kind;
+  async loadHistory(kind: NonNullable<App["historyKind"]>) {
     await this.run(async () => {
-      this.history = await this.api.get<Row[]>(
+      const history = await this.api.get<Row[]>(
         (kind === "stock" ? "inventory" : kind) + "/getall",
       );
+      this.history = history;
+      this.historyKind = kind;
     });
   }
   async logout() {

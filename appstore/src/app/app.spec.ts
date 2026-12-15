@@ -1,7 +1,8 @@
 import { TestBed } from "@angular/core/testing";
+import { HttpErrorResponse } from "@angular/common/http";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./app";
-import { CreditAccount, Customer, Product, Row } from "./api/models";
+import { CreditAccount, Customer, Product } from "./api/models";
 import { KeycloakService } from "./service/keycloak.service";
 import { StoreApiService } from "./service/store-api.service";
 import { provideRouter } from "@angular/router";
@@ -402,6 +403,8 @@ describe("App", () => {
     ).toBe("Error validación");
     expect(app.message({ message: "Sin conexión" })).toBe("Sin conexión");
     expect(app.message(null)).toBe("No se pudo contactar al servidor.");
+    expect(app.message(new HttpErrorResponse({ status: 0 }))).toBe("No se pudo contactar al servidor.");
+    expect(app.message(new HttpErrorResponse({ status: 503 }))).toContain("El servidor no pudo completar");
   });
 
   it("ejecuta acciones una sola vez mientras están ocupadas y captura errores", async () => {
@@ -480,7 +483,7 @@ describe("App", () => {
     );
     expect(app.pending).toBeNull();
     expect(app.cart).toEqual([]);
-    expect(app.notice).toBe("Operación confirmada por el servidor.");
+    expect(app.notice).toBe("Venta registrada correctamente.");
     expect(localStorage.getItem("store-pending-test-user")).toBeNull();
   });
 
@@ -613,9 +616,11 @@ describe("App", () => {
     await app.sell();
     expect(confirmSpy).not.toHaveBeenCalled();
 
+    app.products = [product()];
     app.cart = [{ productId: "p1", quantity: 1 }];
     confirmSpy.mockReturnValueOnce(false);
     await app.sell();
+    expect(confirmSpy).toHaveBeenCalledOnce();
     expect(api.post).not.toHaveBeenCalled();
 
     auth.logout.mockRejectedValueOnce(new Error("No se pudo cerrar sesión"));
@@ -625,6 +630,7 @@ describe("App", () => {
 
   it("envía compras, pagos de crédito, ajustes y egresos confirmados", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
+    app.products = [product()];
     api.get.mockResolvedValue([]);
 
     app.cart = [{ productId: "p1", quantity: 1 }];
@@ -724,13 +730,130 @@ describe("App", () => {
     const bestSeller = view.querySelector<HTMLButtonElement>(".best-sellers .product")!;
     const catalogItem = view.querySelector<HTMLButtonElement>(".catalog-panel > .products .product")!;
     expect(bestSeller.textContent).toContain("8 UNIT vendidos");
-    expect(bestSeller.querySelector("img")?.alt).toBe("Arroz");
+    expect(bestSeller.querySelector("img")?.getAttribute("src")).toBe(arroz.imageUrl);
+    expect(bestSeller.textContent).toContain("Agotado");
     expect(bestSeller.disabled).toBe(true);
     expect(catalogItem.textContent).toContain("Lácteos");
     expect(catalogItem.textContent).toContain("/ UNIT");
     expect(catalogItem.querySelector(".product-symbol")).not.toBeNull();
     catalogItem.click();
     expect(app.cart).toEqual([{ productId: "p2", quantity: 1 }]);
+  });
+
+  it("muestra subtotales y bloquea cantidades inválidas, fiados sin cliente y envíos simultáneos", async () => {
+    await app.enter();
+    app.products = [product(), product({ id: "p2", name: "Avena", unit: "KG", price: 10 })];
+    app.customers = [customer()];
+    fixture.detectChanges();
+
+    const view: HTMLElement = fixture.nativeElement;
+    const confirmSale = () => view.querySelector<HTMLButtonElement>("#cart button.wide")!;
+    const changeField = (selector: string, value: string, event = "input") => {
+      const field = view.querySelector<HTMLInputElement | HTMLSelectElement>(selector)!;
+      field.value = value;
+      field.dispatchEvent(new Event(event));
+      fixture.detectChanges();
+    };
+    expect(confirmSale().disabled).toBe(true);
+
+    for (const card of view.querySelectorAll<HTMLButtonElement>(".catalog-panel > .products .product")) {
+      card.click();
+    }
+    fixture.detectChanges();
+    changeField('.cart-line:nth-child(2) input', "0.375");
+    changeField('.cart-line:first-child input', "1.25");
+    expect(confirmSale().disabled).toBe(true);
+    expect(view.querySelector("#cart input")?.getAttribute("aria-invalid")).toBe("true");
+    expect(view.querySelector(".cart-lines")?.textContent).toContain("S/ 3,75");
+    changeField('.cart-line:first-child input', "2");
+    changeField('.cart-line:nth-child(2) input', "0.3755");
+    expect(confirmSale().disabled).toBe(true);
+    changeField('.cart-line:nth-child(2) input', "0.375");
+    changeField("#cart select", "CREDIT", "change");
+    expect(confirmSale().disabled).toBe(true);
+    changeField('#cart input[type="search"]', "Ana");
+    view.querySelector<HTMLButtonElement>(".customer-option")!.click();
+    fixture.detectChanges();
+    expect(confirmSale().disabled).toBe(false);
+
+    vi.spyOn(window, "confirm").mockReturnValueOnce(true);
+    let finishPost!: () => void;
+    api.post.mockReturnValueOnce(new Promise<void>((resolve) => (finishPost = resolve)));
+    confirmSale().click();
+    fixture.detectChanges();
+    expect(confirmSale().disabled).toBe(true);
+    expect(confirmSale().textContent).toContain("Registrando venta");
+    await app.sell();
+    expect(api.post).toHaveBeenCalledOnce();
+    expect(api.post).toHaveBeenCalledWith("sale/insert", expect.objectContaining({
+      customerId: "c1",
+      method: "CREDIT",
+    }));
+    finishPost();
+    await vi.waitFor(() => {
+      expect(confirmSale().disabled).toBe(true);
+      expect(view.textContent).toContain("Venta registrada correctamente.");
+    });
+  });
+
+  it("distingue una venta fiada de una compra y muestra una caja sin movimientos", async () => {
+    api.get.mockImplementation(async (path: string) => {
+      if (path.startsWith("cash/summary")) {
+        return { sales: { total: 12 }, profit: { gross: 5 }, cash: [], movements: [] };
+      }
+      if (path === "sale/getall") {
+        return [{ id: "s1", total: 12, method: "CREDIT", created_at: "2026-12-15T09:11:00" }];
+      }
+      if (path === "purchase/getall") {
+        return [{ id: "p1", supplier: "Mayorista", total: 24, created_at: "2026-12-15T14:15:00Z" }];
+      }
+      return [];
+    });
+    await app.enter();
+    await app.switch("cash");
+    fixture.detectChanges();
+    const view: HTMLElement = fixture.nativeElement;
+    const [sales, purchases] = view.querySelectorAll<HTMLButtonElement>(".credit-tabs button");
+    expect(view.textContent).toContain("No se registraron movimientos");
+    expect(view.querySelector(".cash-metrics")?.textContent).toContain("S/ 0,00");
+    sales.click();
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain("No ingresó a caja");
+      expect(view.querySelector(".transaction")?.textContent).toContain("15/12/2026, 9:11 a. m.");
+    });
+    purchases.click();
+    await vi.waitFor(() => {
+      expect(view.textContent).not.toContain("No ingresó a caja");
+      expect(view.querySelector(".transaction")?.textContent).toContain("Mayorista");
+      expect(view.querySelector(".transaction")?.textContent).toContain("15/12/2026, 9:15 a. m.");
+    });
+  });
+
+  it("identifica un cliente sin deuda y sin abonos al buscar en todos los clientes", async () => {
+    const ana = customer({ phone: "987654321" });
+    api.get.mockImplementation(async (path: string) => {
+      if (path === "customer/getall") return [ana];
+      if (path === "credit/getbycustomer/c1") return { customer: ana, sales: [], details: [], payments: [] };
+      return [];
+    });
+    await app.enter();
+    await app.switch("credit");
+    fixture.detectChanges();
+    const view: HTMLElement = fixture.nativeElement;
+    view.querySelectorAll<HTMLButtonElement>(".credit-tabs button")[1].click();
+    fixture.detectChanges();
+    const search = view.querySelector<HTMLInputElement>(".credit-page input[type=search]")!;
+    search.value = "98765";
+    search.dispatchEvent(new Event("input"));
+    fixture.detectChanges();
+    view.querySelector<HTMLButtonElement>(".customer-list .customer")!.click();
+    await vi.waitFor(() => {
+      expect(view.querySelector(".credit-account")?.textContent).toContain("Ana");
+      expect(view.querySelector(".credit-total")?.textContent).toContain("S/ 0,00");
+      expect(view.textContent).toContain("Esta cuenta no tiene deuda pendiente.");
+      expect(view.textContent).toContain("Este cliente todavía no tiene abonos registrados.");
+      expect(view.querySelector(".payment-form")).toBeNull();
+    });
   });
 
   it("renders product, inventory, purchase, credit and cash views", async () => {
@@ -746,9 +869,8 @@ describe("App", () => {
       ["cash", "Caja y reportes"],
     ]) {
       await app.switch(view);
-      app.history = [
-        { id: "m1", name: "Arroz", quantity: 1, reason: "Ajuste" },
-      ];
+      app.history = [{ id: "m1", name: "Arroz", quantity: 1, reason: "Ajuste" }];
+      app.productSearchItems = [product({ cost: 3.125, stock: 2 })];
       app.purchaseItems = [{ productId: "p1", quantity: 1, cost: 3 }];
       app.credit = {
         customer: customer({ balance: 5 }),
@@ -759,7 +881,7 @@ describe("App", () => {
             method: "CREDIT",
             total: 5,
             actor: "vendedor",
-            created_at: "hoy",
+            created_at: "2026-12-15T19:41:31.586Z",
           },
         ],
         details: [
@@ -784,24 +906,24 @@ describe("App", () => {
             method: "CASH",
             remaining: 4,
             actor: "vendedor",
-            created_at: "hoy",
+            created_at: "2026-12-15T14:55:00",
           },
         ],
       } as CreditAccount;
       app.summary = {
         sales: { total: 5 },
         profit: { gross: 2 },
-        cash: [{ method: "CASH", income: 5, expense: 1, net: 4 }],
+        cash: [{ method: "CASH", income: 4, expense: 1, net: 3 }],
         movements: [
           {
             id: "m1",
-            created_at: "hoy",
+            created_at: "2026-12-15T08:01:00",
             reason: "Luz",
             method: "CASH",
-            amount: 1,
+            amount: -1,
           },
         ],
-      } as Row;
+      };
       fixture.detectChanges();
       await vi.waitFor(() =>
         expect(fixture.nativeElement.textContent).toContain(heading),
@@ -818,11 +940,20 @@ describe("App", () => {
           "/api/product-images/arroz.png",
         );
         expect(fixture.nativeElement.textContent).toContain("Compró: 1 UNIT");
+        expect(fixture.nativeElement.textContent).toContain("15/12/2026, 2:41 p. m.");
+        expect(fixture.nativeElement.textContent).toContain("15/12/2026, 2:55 p. m.");
+        expect(fixture.nativeElement.querySelector(".transaction").textContent).toContain("Efectivo");
+      }
+      if (view === "inventory") {
+        expect(fixture.nativeElement.querySelector(".inventory-table").textContent).toContain("S/ 3,13");
+        expect(fixture.nativeElement.querySelector(".inventory-table .status-tag").textContent).toContain("Bajo");
       }
       if (view === "cash") {
         expect(fixture.nativeElement.textContent).toContain(
           "Utilidad bruta estimada",
         );
+        expect(fixture.nativeElement.querySelector(".cash-metrics").textContent).toContain("S/ 4,00");
+        expect(fixture.nativeElement.textContent).toContain("15/12/2026, 8:01 a. m.");
       }
     }
   });
