@@ -1,4 +1,4 @@
-import { Pipe } from "@angular/core";
+import { Pipe, type PipeTransform } from "@angular/core";
 
 const dateOptions: Intl.DateTimeFormatOptions = {
   day: "2-digit",
@@ -26,7 +26,7 @@ const calendarDate = new Intl.DateTimeFormat("es-PE", {
 const isoDate = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2})(:\d{2}(?:\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
 
 @Pipe({ name: "limaDate" })
-export class LimaDatePipe {
+export class LimaDatePipe implements PipeTransform {
   transform(value: string | null | undefined): string {
     const match = isoDate.exec(value?.trim() ?? "");
     if (!match) return "—";
@@ -53,7 +53,7 @@ const soles = new Intl.NumberFormat("es-ES", {
 });
 
 @Pipe({ name: "soles" })
-export class SolesPipe {
+export class SolesPipe implements PipeTransform {
   transform(value: number | null | undefined): string {
     return value == null || !Number.isFinite(value) ? "—" : `S/ ${soles.format(value)}`;
   }
@@ -66,7 +66,7 @@ const paymentLabels: Readonly<Record<string, string>> = {
 };
 
 @Pipe({ name: "paymentLabel" })
-export class PaymentLabelPipe {
+export class PaymentLabelPipe implements PipeTransform {
   transform(method: string): string {
     return Object.hasOwn(paymentLabels, method) ? paymentLabels[method] : "No especificado";
   }
