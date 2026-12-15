@@ -18,6 +18,19 @@ import {
   SaleLine,
 } from "./api/models";
 import { lineTotal, newOperationId } from "./shared/money";
+
+const DEFAULT_PRODUCT = {
+  name: "",
+  category: "Abarrotes",
+  unit: "UNIT",
+  barcode: "",
+  price: 1,
+  cost: 0,
+  stock: 0,
+};
+const MAX_PRODUCT_IMAGE_SIZE = 5 * 1024 * 1024;
+const PRODUCT_IMAGE_SIZE_ERROR = "La imagen debe pesar como máximo 5 MB.";
+
 @Component({
   selector: "app-root",
   imports: [CommonModule, FormsModule, ButtonModule, RouterOutlet],
@@ -80,15 +93,7 @@ export class App {
   expense = 0;
   expenseMethod = "CASH";
   expenseReason = "";
-  product = {
-    name: "",
-    category: "Abarrotes",
-    unit: "UNIT",
-    barcode: "",
-    price: 1,
-    cost: 0,
-    stock: 0,
-  };
+  product = { ...DEFAULT_PRODUCT };
   newProductImage: File | null = null;
   editingProductId = "";
   editProductPrice = 0;
@@ -122,26 +127,16 @@ export class App {
     );
   }
   get saleCustomerMatches() {
-    return this.matchCustomers(this.saleCustomerQuery, 8);
+    return this.matchCustomers(this.customers, this.saleCustomerQuery, 8);
   }
   get creditCustomerMatches() {
-    const query = this.creditCustomerQuery.trim();
-    const term = this.normalizeCustomerText(query);
-    const phoneTerm = query.replace(/\D/g, "");
-    const customers =
-      this.creditCustomerView === "debtors"
-        ? this.debtors
-        : this.customers.filter((customer) => customer.active);
-    if (!term && this.creditCustomerView === "all") return [];
-    return customers
-      .filter(
-        (customer) =>
-          !term ||
-          this.normalizeCustomerText(customer.name).includes(term) ||
-          (!!phoneTerm &&
-            (customer.phone ?? "").replace(/\D/g, "").includes(phoneTerm)),
-      )
-      .slice(0, 30);
+    const showDebtors = this.creditCustomerView === "debtors";
+    return this.matchCustomers(
+      showDebtors ? this.debtors : this.customers,
+      this.creditCustomerQuery,
+      30,
+      showDebtors,
+    );
   }
   get debtors() {
     return this.customers
@@ -229,11 +224,16 @@ export class App {
   get editedProduct() {
     return this.find(this.editingProductId);
   }
-  private matchCustomers(query: string, limit: number) {
+  private matchCustomers(
+    customers: Customer[],
+    query: string,
+    limit: number,
+    showWithoutQuery = false,
+  ) {
     const term = this.normalizeCustomerText(query.trim());
+    if (!term) return showWithoutQuery ? customers.slice(0, limit) : [];
     const phoneTerm = query.replace(/\D/g, "");
-    if (!term) return [];
-    return this.customers
+    return customers
       .filter(
         (customer) =>
           customer.active &&
@@ -414,10 +414,10 @@ export class App {
     this.productSearchTotalPages = result.totalPages;
   }
   add(p: Pick<Product, "id" | "unit">) {
+    const quantity = p.unit === "KG" ? 0.5 : 1;
     const old = this.cart.find((l) => l.productId === p.id);
-    if (old) old.quantity += p.unit === "KG" ? 0.5 : 1;
-    else
-      this.cart.push({ productId: p.id, quantity: p.unit === "KG" ? 0.5 : 1 });
+    if (old) old.quantity += quantity;
+    else this.cart.push({ productId: p.id, quantity });
   }
   scan() {
     const p = this.products.find((p) => p.barcode === this.barcode.trim());
@@ -514,43 +514,21 @@ export class App {
     if (this.pending) return;
     await this.run(async () => {
       const selectedImage = this.newProductImage;
-      if (selectedImage && selectedImage.size > 5 * 1024 * 1024) {
-        this.error = "La imagen debe pesar como máximo 5 MB.";
+      if (selectedImage && selectedImage.size > MAX_PRODUCT_IMAGE_SIZE) {
+        this.error = PRODUCT_IMAGE_SIZE_ERROR;
         return;
       }
       const created = await this.api.post<Product>(
         "product/insert",
         this.product,
       );
-      this.product = {
-        name: "",
-        category: "Abarrotes",
-        unit: "UNIT",
-        barcode: "",
-        price: 1,
-        cost: 0,
-        stock: 0,
-      };
+      this.product = { ...DEFAULT_PRODUCT };
       this.newProductImage = null;
       await this.refresh();
       this.notice = "Producto registrado.";
       if (selectedImage) {
         this.notice = "Producto registrado. Guardando su imagen...";
-        const updated = await this.api.uploadProductImage<Product>(
-          created.id,
-          selectedImage,
-        );
-        this.products = this.products.map((product) =>
-          product.id === updated.id ? updated : product,
-        );
-        this.productSearchItems = this.productSearchItems.map((product) =>
-          product.id === updated.id ? updated : product,
-        );
-        this.topProducts = this.topProducts.map((product) =>
-          product.id === updated.id
-            ? { ...product, imageUrl: updated.imageUrl }
-            : product,
-        );
+        await this.saveProductImage(created.id, selectedImage);
         this.notice = "Producto registrado con su imagen.";
       }
     });
@@ -558,8 +536,11 @@ export class App {
   selectNewProductImage(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
     this.newProductImage = input.files?.[0] ?? null;
-    if (this.newProductImage && this.newProductImage.size > 5 * 1024 * 1024) {
-      this.error = "La imagen debe pesar como máximo 5 MB.";
+    if (
+      this.newProductImage &&
+      this.newProductImage.size > MAX_PRODUCT_IMAGE_SIZE
+    ) {
+      this.error = PRODUCT_IMAGE_SIZE_ERROR;
       this.newProductImage = null;
       input.value = "";
       return;
@@ -571,28 +552,26 @@ export class App {
     const image = input.files?.[0];
     input.value = "";
     if (!image) return;
-    if (image.size > 5 * 1024 * 1024) {
-      this.error = "La imagen debe pesar como máximo 5 MB.";
+    if (image.size > MAX_PRODUCT_IMAGE_SIZE) {
+      this.error = PRODUCT_IMAGE_SIZE_ERROR;
       return;
     }
     await this.run(async () => {
-      const updated = await this.api.uploadProductImage<Product>(
-        productId,
-        image,
-      );
-      this.products = this.products.map((product) =>
-        product.id === updated.id ? updated : product,
-      );
-      this.productSearchItems = this.productSearchItems.map((product) =>
-        product.id === updated.id ? updated : product,
-      );
-      this.topProducts = this.topProducts.map((product) =>
-        product.id === updated.id
-          ? { ...product, imageUrl: updated.imageUrl }
-          : product,
-      );
+      await this.saveProductImage(productId, image);
       this.notice = "Imagen del producto actualizada.";
     });
+  }
+  private async saveProductImage(productId: string, image: File) {
+    const updated = await this.api.uploadProductImage<Product>(productId, image);
+    const replaceProduct = (product: Product) =>
+      product.id === updated.id ? updated : product;
+    this.products = this.products.map(replaceProduct);
+    this.productSearchItems = this.productSearchItems.map(replaceProduct);
+    this.topProducts = this.topProducts.map((product) =>
+      product.id === updated.id
+        ? { ...product, imageUrl: updated.imageUrl }
+        : product,
+    );
   }
   startProductEdit(product: Product) {
     this.editingProductId = product.id;

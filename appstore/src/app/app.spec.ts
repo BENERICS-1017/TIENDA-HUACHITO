@@ -712,6 +712,27 @@ describe("App", () => {
     );
   });
 
+  it("conserva la información y las acciones de ambas tarjetas de venta", async () => {
+    await app.enter();
+    const arroz = product({ stock: 0, imageUrl: "/api/product-images/arroz.png" });
+    const leche = product({ id: "p2", name: "Leche", category: "Lácteos" });
+    app.topProducts = [{ ...arroz, quantitySold: 8 }];
+    app.products = [leche];
+    fixture.detectChanges();
+
+    const view: HTMLElement = fixture.nativeElement;
+    const bestSeller = view.querySelector<HTMLButtonElement>(".best-sellers .product")!;
+    const catalogItem = view.querySelector<HTMLButtonElement>(".catalog-panel > .products .product")!;
+    expect(bestSeller.textContent).toContain("8 UNIT vendidos");
+    expect(bestSeller.querySelector("img")?.alt).toBe("Arroz");
+    expect(bestSeller.disabled).toBe(true);
+    expect(catalogItem.textContent).toContain("Lácteos");
+    expect(catalogItem.textContent).toContain("/ UNIT");
+    expect(catalogItem.querySelector(".product-symbol")).not.toBeNull();
+    catalogItem.click();
+    expect(app.cart).toEqual([{ productId: "p2", quantity: 1 }]);
+  });
+
   it("renders product, inventory, purchase, credit and cash views", async () => {
     api.get.mockImplementation(async (path: string) =>
       path === "product/getall" ? [product()] : [customer()],
