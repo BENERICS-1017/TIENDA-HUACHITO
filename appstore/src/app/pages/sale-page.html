@@ -129,6 +129,7 @@
                 [attr.inputmode]="byWeight ? 'decimal' : 'numeric'"
                 [attr.aria-label]="'Cantidad de ' + (product?.name ?? 'producto')"
                 [attr.aria-invalid]="!validQuantity"
+                [attr.aria-describedby]="validQuantity ? null : 'sale-quantity-error-' + i"
                 [min]="byWeight ? 0.001 : 1"
                 [step]="byWeight ? 0.001 : 1"
                 [disabled]="app.busy"
@@ -137,7 +138,7 @@
             </label>
             <button type="button" class="remove-line" [disabled]="app.busy" [attr.aria-label]="'Quitar ' + (product?.name ?? 'producto')" (click)="app.remove(i)">×</button>
             @if (!validQuantity) {
-              <small class="line-error">
+              <small class="line-error" [id]="'sale-quantity-error-' + i">
                 {{ !product ? 'Quita este producto para continuar.' : byWeight ? 'Ingresa un peso positivo con hasta 3 decimales.' : 'Ingresa una cantidad entera positiva.' }}
               </small>
             }

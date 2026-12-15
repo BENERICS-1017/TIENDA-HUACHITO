@@ -372,15 +372,27 @@ export class App {
   async refreshCatalog() {
     await this.run(() => this.refresh());
   }
-  message(e: any) {
-    const detail = e?.error?.listMessage?.join(" ");
+  message(error: unknown): string {
+    const payload: unknown =
+      typeof error === "object" && error !== null && "error" in error
+        ? error.error
+        : null;
+    const messages: unknown =
+      typeof payload === "object" && payload !== null && "listMessage" in payload
+        ? payload.listMessage
+        : null;
+    const detail = Array.isArray(messages)
+      ? messages.filter((entry) => typeof entry === "string" && entry.trim()).join(" ").trim()
+      : "";
     if (detail) return detail;
-    if (e instanceof HttpErrorResponse && e.status !== 0) {
+    if (error instanceof HttpErrorResponse && error.status !== 0) {
       return "El servidor no pudo completar la solicitud. Intenta de nuevo.";
     }
-    return e instanceof HttpErrorResponse
-      ? "No se pudo contactar al servidor."
-      : e?.message ?? "No se pudo contactar al servidor.";
+    if (typeof error === "object" && error !== null && "message" in error &&
+        !(error instanceof HttpErrorResponse) && typeof error.message === "string") {
+      return error.message;
+    }
+    return "No se pudo contactar al servidor.";
   }
   async run(fn: () => Promise<void>) {
     if (this.busy) return;
@@ -445,8 +457,14 @@ export class App {
   add(p: Pick<Product, "id" | "unit">) {
     const quantity = p.unit === "KG" ? 0.5 : 1;
     const old = this.cart.find((l) => l.productId === p.id);
-    if (old) old.quantity += quantity;
-    else this.cart.push({ productId: p.id, quantity });
+    if (!old) {
+      this.cart.push({ productId: p.id, quantity });
+    } else if (p.unit === "KG" && this.saleQuantityValid(old)) {
+      // Add in whole thousandths so a valid weight stays valid after another click.
+      old.quantity = (Math.round(old.quantity * 1000) + 500) / 1000;
+    } else {
+      old.quantity += quantity;
+    }
   }
   scan() {
     const p = this.products.find((p) => p.barcode === this.barcode.trim());
