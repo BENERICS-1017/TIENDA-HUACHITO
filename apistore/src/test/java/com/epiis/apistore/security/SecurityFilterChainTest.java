@@ -10,9 +10,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.epiis.apistore.business.BusinessStore;
 import com.epiis.apistore.business.KeycloakSellerService;
+import com.epiis.apistore.controller.CashController;
+import com.epiis.apistore.controller.ControllerResponseHelper;
 import com.epiis.apistore.controller.GeneralController;
+import com.epiis.apistore.controller.SaleController;
 import com.epiis.apistore.controller.SellerController;
+import com.epiis.apistore.dto.request.RequestSaleInsert;
 import com.epiis.apistore.dto.request.RequestSellerCreate;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +36,9 @@ import org.springframework.test.web.servlet.MockMvc;
 @WebMvcTest(controllers = GeneralController.class)
 @Import({
   SecurityConfig.class,
+  CashController.class,
+  ControllerResponseHelper.class,
+  SaleController.class,
   SellerController.class,
   SecurityFilterChainTest.WebSecurityTestConfiguration.class
 })
@@ -44,6 +52,7 @@ class SecurityFilterChainTest {
   @MockitoBean private JwtDecoder jwtDecoder;
 
   @MockitoBean private KeycloakSellerService keycloakSellerService;
+  @MockitoBean private BusinessStore business;
 
   @Test
   void allowsHealthAndRejectsUnauthenticatedRequests() throws Exception {
@@ -66,6 +75,40 @@ class SecurityFilterChainTest {
     mockMvc
         .perform(get("/private").header("Authorization", "Bearer customer-token"))
         .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void deniesCashSummaryToAnonymousUsersAndSellersBeforeCallingBusiness() throws Exception {
+    when(jwtDecoder.decode("seller-token")).thenReturn(jwtWithRoles("SELLER"));
+
+    mockMvc.perform(get("/cash/summary").param("date", "2026-12-15"))
+        .andExpect(status().isUnauthorized());
+    mockMvc.perform(get("/cash/summary").param("date", "2026-12-15")
+            .header("Authorization", "Bearer seller-token"))
+        .andExpect(status().isForbidden());
+
+    verifyNoInteractions(business);
+  }
+
+  @Test
+  void returnsBusinessMessageInBadRequestWhenAnAuthenticatedSaleExceedsStock() throws Exception {
+    when(jwtDecoder.decode("seller-token")).thenReturn(jwtWithRoles("SELLER"));
+    when(business.sale(any(RequestSaleInsert.class), eq("user")))
+        .thenThrow(new IllegalArgumentException("Stock insuficiente: Arroz"));
+
+    mockMvc.perform(post("/sale/insert")
+            .header("Authorization", "Bearer seller-token")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("""
+                {
+                  "operationId":"22222222-2222-4222-8222-222222222221",
+                  "method":"CASH",
+                  "items":[{"productId":"arroz","quantity":7}]
+                }
+                """))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.type").value("warning"))
+        .andExpect(jsonPath("$.listMessage[0]").value("Stock insuficiente: Arroz"));
   }
 
   @Test
