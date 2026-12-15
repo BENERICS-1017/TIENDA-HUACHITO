@@ -17,3 +17,5 @@ backups/
 
 # Registros de ejecucion
 *.log
+
+/performance/results/
