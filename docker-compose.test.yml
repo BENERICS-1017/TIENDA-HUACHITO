@@ -1,0 +1,54 @@
+
+
+name: sistema-tienda-test
+
+services:
+  mariadb-test:
+    image: mariadb:11.8
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Ejecute setup.ps1}
+      MARIADB_DATABASE: store_test
+      MARIADB_USER: store_user
+      MARIADB_PASSWORD: ${DB_PASSWORD:?Ejecute setup.ps1}
+    volumes:
+      - store_test_data:/var/lib/mysql
+      - ./apistore/dbscript/db.sql:/docker-entrypoint-initdb.d/01-store.sql:ro
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  backend-test:
+    build: ./apistore
+    restart: unless-stopped
+    environment:
+      DB_URL: jdbc:mariadb://mariadb-test:3306/store_test
+      DB_USER: store_user
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_ISSUER: ${PUBLIC_URL:-http://127.0.0.1:8088}/auth/realms/store-realm
+      JWT_JWKS: http://keycloak:8080/auth/realms/store-realm/protocol/openid-connect/certs
+      KEYCLOAK_ADMIN_URL: http://keycloak:8080/auth
+      KEYCLOAK_REALM: store-realm
+      PRODUCT_IMAGE_DIR: /data/product-images
+      TZ: America/Lima
+    ports:
+      - "127.0.0.1:8089:8080"
+    volumes:
+      - product_images_test:/data/product-images
+    depends_on:
+      mariadb-test:
+        condition: service_healthy
+    networks:
+      - default
+      - tienda_keycloak
+
+volumes:
+  store_test_data:
+  product_images_test:
+
+networks:
+  tienda_keycloak:
+    external: true
+    name: sistema-tienda_default
