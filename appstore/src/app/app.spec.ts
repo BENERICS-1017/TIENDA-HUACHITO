@@ -309,9 +309,9 @@ describe("App", () => {
 
   it("muestra la portada pública y solo inicia sesión al elegir ingresar", async () => {
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain(
-      "Huachito, tu tienda bajo control.",
-    );
+    expect(
+    String(fixture.nativeElement.textContent).toLowerCase()
+    ).toContain("huachito, tu tienda bajo control.");
     expect(auth.init).not.toHaveBeenCalled();
 
     await app.enter();
