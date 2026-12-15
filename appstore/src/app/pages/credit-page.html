@@ -194,7 +194,7 @@
           <img
             class="debt-product-image"
             [src]="item.detail.imageUrl"
-            [alt]="'Imagen de ' + item.detail.name"
+            [alt]="item.detail.name"
             loading="lazy"
           />
           } @else {
@@ -238,7 +238,7 @@
             <img
               class="history-product-image"
               [src]="detail.imageUrl"
-              [alt]="'Imagen de ' + detail.name"
+              [alt]="detail.name"
               loading="lazy"
             />
             }
