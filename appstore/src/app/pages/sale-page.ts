@@ -1,0 +1,14 @@
+import { Component } from "@angular/core";
+import { CommonModule } from "@angular/common";
+import { FormsModule } from "@angular/forms";
+import { ButtonModule } from "primeng/button";
+import { injectPageState } from "./page-state";
+
+@Component({
+  selector: "app-sale-page",
+  imports: [CommonModule, FormsModule, ButtonModule],
+  templateUrl: "./sale-page.html",
+})
+export class SalePage {
+  readonly state = injectPageState();
+}

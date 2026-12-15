@@ -1,0 +1,171 @@
+@let app = state();
+<div class="heading">
+  <div>
+    <span class="section-kicker">PUNTO DE VENTA</span>
+    <h2>Venta rápida</h2>
+    <p>Busca un producto o escanea su código. Agrega al carrito y cobra.</p>
+  </div>
+  <button class="secondary" (click)="app.refresh()">Actualizar catálogo</button>
+</div>
+<div class="split sale-layout">
+  <section class="catalog-panel">
+    <div class="fields">
+      <label
+        >Buscar producto<input
+          type="search"
+          [(ngModel)]="app.query"
+          placeholder="Nombre, categoría o código"
+          autocomplete="off"
+      /></label>
+      <label
+        >Código de barras<input
+          [(ngModel)]="app.barcode"
+          (keyup.enter)="app.scan()"
+          placeholder="Escanea y presiona Enter"
+          autocomplete="off"
+      /></label>
+    </div>
+    <section class="best-sellers">
+      <div class="catalog-summary">
+        <b>Más vendidos · últimos 30 días</b
+        ><span>{{app.topProducts.length}} productos</span>
+      </div>
+      @if(app.topProducts.length){
+      <div class="products">
+        @for(p of app.topProducts;track p.id){<button
+          class="product"
+          (click)="app.add(p)"
+          [disabled]="p.stock<=0"
+        >
+          @if(p.imageUrl){<img
+            class="product-image"
+            [src]="p.imageUrl"
+            [alt]="p.name"
+            loading="lazy"
+          />}@else{<span class="product-symbol" aria-hidden="true">▦</span>}
+          <b>{{p.name}}</b>
+          <small>{{p.quantitySold|number:'1.0-3'}} {{p.unit}} vendidos</small>
+          <span class="product-price">S/ {{p.price|number:'1.2-2'}}</span>
+          <small [class.low]="p.stock<=3">Stock: {{p.stock}}</small></button
+        >}
+      </div>
+      }@else{
+      <p class="search-hint">Aún no hay ventas registradas en este período.</p>
+      }
+    </section>
+    <div class="catalog-summary">
+      <b>Catálogo</b><span>{{app.visible.length}} productos</span>
+    </div>
+    <div class="products">
+      @for(p of app.visible;track p.id){<button
+        class="product"
+        (click)="app.add(p)"
+        [disabled]="p.stock<=0"
+      >
+        @if(p.imageUrl){<img
+          class="product-image"
+          [src]="p.imageUrl"
+          [alt]="p.name"
+          loading="lazy"
+        />}@else{<span class="product-symbol" aria-hidden="true">▦</span>}
+        <b>{{p.name}}</b>
+        <small>{{p.category}}</small>
+        <span class="product-price"
+          >S/ {{p.price|number:'1.2-2'}} <small>/ {{p.unit}}</small></span
+        >
+        <small [class.low]="p.stock<=3">Stock: {{p.stock}}</small></button
+      >}
+    </div>
+  </section>
+  <section class="cart cart-panel">
+    <div class="cart-heading">
+      <div>
+        <span class="section-kicker">RESUMEN</span>
+        <h3>Tu venta</h3>
+      </div>
+      <span class="cart-count"
+        >{{app.cart.length}}
+        {{app.cart.length===1?'artículo':'artículos'}}</span
+      >
+    </div>
+    @if(!app.cart.length){
+    <div class="empty-cart">
+      <span aria-hidden="true">＋</span><b>Carrito vacío</b>
+      <small>Elige productos del catálogo para comenzar.</small>
+    </div>
+    } @for(l of app.cart;track l.productId;let i=$index){
+    <div class="line">
+      <span class="line-name"
+        >{{app.find(l.productId)?.name}}<small
+          >S/ {{app.find(l.productId)?.price|number:'1.2-2'}} c/u</small
+        ></span
+      ><input
+        aria-label="Cantidad"
+        type="number"
+        min="0.001"
+        [step]="app.find(l.productId)?.unit==='KG'?0.001:1"
+        [(ngModel)]="l.quantity"
+      /><button
+        class="remove-line"
+        aria-label="Quitar producto"
+        (click)="app.remove(i)"
+      >
+        ×
+      </button>
+    </div>
+    }
+    <div class="total">
+      <span>Total</span><strong>S/ {{app.total|number:'1.2-2'}}</strong>
+    </div>
+    <label
+      >Forma de pago<select
+        [ngModel]="app.method"
+        (ngModelChange)="app.paymentMethodChanged($event)"
+      >
+        <option value="CASH">Efectivo</option>
+        <option value="TRANSFER">Transferencia</option>
+        <option value="CREDIT">Fiado</option>
+      </select></label
+    >@if(app.method==='CREDIT'){
+    <label
+      >Buscar cliente<input
+        type="search"
+        [ngModel]="app.saleCustomerQuery"
+        (ngModelChange)="app.searchSaleCustomers($event)"
+        placeholder="Nombre o teléfono"
+        autocomplete="off"
+    /></label>
+    @if(app.saleCustomerQuery.trim().length<2){
+    <p class="search-hint">Escribe al menos 2 caracteres para buscar.</p>
+    } @if(app.saleCustomerQuery.trim().length>=2){
+    <div
+      class="customer-results"
+      role="listbox"
+      aria-label="Resultados de clientes"
+    >
+      @for(c of app.saleCustomerMatches;track c.id){<button
+        class="customer-option"
+        [class.chosen]="app.customerId===c.id"
+        role="option"
+        [attr.aria-selected]="app.customerId===c.id"
+        (click)="app.customerId=c.id"
+      >
+        <span><b>{{c.name}}</b><small>{{c.phone||'Sin teléfono'}}</small></span
+        ><strong>Deuda S/ {{c.balance|number:'1.2-2'}}</strong></button
+      >} @if(!app.saleCustomerMatches.length){
+      <p class="search-hint">No se encontraron clientes activos.</p>
+      }
+    </div>
+    } @if(app.customerId){
+    <p class="selected-customer">
+      Cliente seleccionado: {{app.selectedSaleCustomer?.name}}
+    </p>
+    } }
+    <p-button
+      label="Confirmar venta"
+      [disabled]="app.busy||!!app.pending||!app.cart.length||(app.method==='CREDIT'&&!app.customerId)"
+      (onClick)="app.sell()"
+      styleClass="wide"
+    ></p-button>
+  </section>
+</div>

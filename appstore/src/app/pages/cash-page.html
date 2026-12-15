@@ -1,0 +1,77 @@
+@let app = state();
+<h2>Caja y reportes</h2>
+<section class="fields">
+  <label>Fecha<input type="date" [(ngModel)]="app.date" /></label
+  ><button (click)="app.loadSummary()">Consultar</button>
+</section>
+@if(app.summary){
+<div class="metrics">
+  <section>
+    <small>Ventas del día</small>
+    <h2>S/ {{app.summary['sales']['total']|number:'1.2-2'}}</h2>
+  </section>
+  <section>
+    <small>Utilidad bruta estimada</small>
+    <h2>S/ {{app.summary['profit']['gross']|number:'1.2-2'}}</h2>
+  </section>
+</div>
+<section>
+  <h3>Flujo del día (no saldo físico inicial)</h3>
+  <div class="scroll">
+    <table>
+      <tr>
+        <th>Método</th>
+        <th>Ingresos</th>
+        <th>Egresos</th>
+        <th>Neto</th>
+      </tr>
+      @for(c of app.summary['cash'];track c['method']){
+      <tr>
+        <td>{{c['method']}}</td>
+        <td>{{c['income']}}</td>
+        <td>{{c['expense']}}</td>
+        <td>{{c['net']}}</td>
+      </tr>
+      }
+    </table>
+  </div>
+  <h3>Movimientos</h3>
+  @for(m of app.summary['movements'];track m['id']){
+  <div class="record">
+    {{m['created_at']}} · {{m['reason']}} · {{m['method']}} · S/
+    {{m['amount']}}
+  </div>
+  }
+</section>
+}
+<section>
+  <h3>Otro egreso</h3>
+  <div class="fields">
+    <label
+      >Monto<input type="number" step="0.01" [(ngModel)]="app.expense"
+    /></label>
+    <label>Motivo<input [(ngModel)]="app.expenseReason" /></label>
+    <label
+      >Método<select [(ngModel)]="app.expenseMethod">
+        <option value="CASH">Efectivo</option>
+        <option value="TRANSFER">Transferencia</option>
+      </select></label
+    >
+    <button
+      [disabled]="app.busy||!!app.pending||app.expense<=0||!app.expenseReason"
+      (click)="app.addExpense()"
+    >
+      Registrar egreso
+    </button>
+  </div>
+</section>
+<section>
+  <h3>Historial de operaciones</h3>
+  <button (click)="app.loadHistory('sale')">Ventas</button>
+  <button (click)="app.loadHistory('purchase')">Compras</button>
+  @if(app.historyKind!=='stock'){@for(h of app.history;track h['id']){
+  <div class="record">
+    {{h['created_at']}} · S/ {{h['total']}} · {{h['method']||h['supplier']}}
+  </div>
+  }}
+</section>

@@ -1,0 +1,258 @@
+@let app = state();
+<div class="credit-page">
+  <div class="heading">
+    <div>
+      <span class="section-kicker">CUENTAS POR COBRAR</span>
+      <h2>Deudores y fiados</h2>
+      <p>
+        Consulta saldos, productos pendientes y el historial de cada cliente.
+      </p>
+    </div>
+  </div>
+
+  <div class="split">
+    <section>
+      <div class="credit-list-heading">
+        <div>
+          <h3>Clientes</h3>
+          <span
+            >{{ app.debtors.length }} con deuda · S/ {{ app.debtorsTotal |
+            number:'1.2-2' }} pendiente</span
+          >
+        </div>
+      </div>
+
+      <div class="credit-tabs" role="group" aria-label="Filtrar clientes">
+        <button
+          type="button"
+          [class.selected]="app.creditCustomerView === 'debtors'"
+          (click)="app.setCreditCustomerView('debtors')"
+        >
+          Deudores ({{ app.debtors.length }})
+        </button>
+        <button
+          type="button"
+          [class.selected]="app.creditCustomerView === 'all'"
+          (click)="app.setCreditCustomerView('all')"
+        >
+          Todos los clientes
+        </button>
+      </div>
+
+      <label>
+        Buscar por nombre o teléfono
+        <input
+          type="search"
+          [ngModel]="app.creditCustomerQuery"
+          (ngModelChange)="app.searchCreditCustomers($event)"
+          [placeholder]="app.creditCustomerView === 'debtors' ? 'Filtrar deudores' : 'Ej. María o 987654321'"
+          autocomplete="off"
+        />
+      </label>
+
+      <div class="customer-list">
+        @for (c of app.creditCustomerMatches; track c.id) {
+        <button
+          class="customer"
+          [class.chosen]="app.selected === c.id"
+          (click)="app.selectCreditCustomer(c)"
+        >
+          <span class="customer-avatar"
+            >{{ c.name.slice(0, 1).toUpperCase() }}</span
+          >
+          <span class="customer-info">
+            <b>{{ c.name }}</b>
+            <small>{{ c.phone || 'Sin teléfono' }}</small>
+          </span>
+          <span class="customer-balance">
+            <small>Saldo pendiente</small>
+            <b>S/ {{ c.balance | number:'1.2-2' }}</b>
+          </span>
+        </button>
+        } @if (!app.creditCustomerMatches.length) {
+        <p class="search-hint">
+          @if (app.creditCustomerView === 'debtors' &&
+          !app.creditCustomerQuery.trim()) { No hay clientes con deuda
+          pendiente. } @else if (app.creditCustomerView === 'all' &&
+          !app.creditCustomerQuery.trim()) { Escribe un nombre o teléfono para
+          buscar un cliente. } @else { No se encontraron clientes. }
+        </p>
+        } @if (app.creditCustomerMatches.length === 30) {
+        <small class="search-hint"
+          >Se muestran los primeros 30 resultados. Afina la búsqueda.</small
+        >
+        }
+      </div>
+
+      <details class="register-customer">
+        <summary>Registrar nuevo cliente</summary>
+        <form (ngSubmit)="app.saveCustomer()">
+          <label>
+            Nombre
+            <input name="name" required [(ngModel)]="app.customer.name" />
+          </label>
+          <label>
+            Teléfono (opcional)
+            <input name="phone" [(ngModel)]="app.customer.phone" />
+          </label>
+          <button type="submit" [disabled]="app.busy || !!app.pending">
+            Registrar cliente
+          </button>
+        </form>
+      </details>
+    </section>
+
+    <section>
+      <h3>Estado de cuenta</h3>
+      @if (!app.selected) {
+      <p class="search-hint">
+        Selecciona un cliente para consultar su deuda y su historial.
+      </p>
+      } @if (app.credit; as credit) {
+      <div class="credit-customer-heading">
+        <div>
+          <b>{{ credit.customer.name }}</b>
+          <small
+            >{{ credit.customer.phone || 'Sin teléfono registrado' }}</small
+          >
+        </div>
+      </div>
+
+      <div class="total">
+        Deuda pendiente
+        <strong>S/ {{ credit.customer.balance | number:'1.2-2' }}</strong>
+      </div>
+
+      @if (!app.creditAllocationMatchesBalance) {
+      <p class="credit-warning" role="alert">
+        El saldo calculado por compras y abonos FIFO no coincide con el saldo
+        actual. Verifica el historial antes de usar el detalle por producto.
+      </p>
+      } @if (credit.customer.balance > 0) {
+      <div class="payment-form">
+        <label>
+          Abono
+          <input
+            type="number"
+            step="0.01"
+            min="0.01"
+            [(ngModel)]="app.payment"
+          />
+        </label>
+        <label>
+          Método
+          <select [(ngModel)]="app.paymentMethod">
+            <option value="CASH">Efectivo</option>
+            <option value="TRANSFER">Transferencia</option>
+          </select>
+        </label>
+        <button
+          [disabled]="app.busy || !!app.pending || app.payment <= 0 || app.payment > credit.customer.balance"
+          (click)="app.pay()"
+        >
+          Registrar abono
+        </button>
+      </div>
+      } @else {
+      <p class="credit-paid">Esta cuenta no tiene deuda pendiente.</p>
+      }
+
+      <h3>Productos pendientes</h3>
+      <p class="search-hint">
+        Los abonos se aplican primero a las compras más antiguas. Si un abono
+        cubre parcialmente una compra, el saldo se distribuye proporcionalmente
+        entre sus productos.
+      </p>
+      @for (purchase of app.pendingCreditPurchases; track purchase.sale.id) {
+      <article class="debt-purchase">
+        <div class="debt-purchase-heading">
+          <span>{{ purchase.sale.created_at }}</span>
+          <b>S/ {{ purchase.due | number:'1.2-2' }} pendiente</b>
+        </div>
+        @for (item of purchase.items; track item.detail.id) {
+        <div class="debt-product">
+          @if (item.detail.imageUrl) {
+          <img
+            class="debt-product-image"
+            [src]="item.detail.imageUrl"
+            [alt]="'Imagen de ' + item.detail.name"
+            loading="lazy"
+          />
+          } @else {
+          <span class="debt-product-placeholder" aria-hidden="true">▦</span>
+          }
+          <span class="debt-product-info">
+            <b>{{ item.detail.name }}</b>
+            <small>
+              Compró: {{ item.detail.quantity | number:'1.0-3' }} {{
+              item.detail.unit }}
+            </small>
+          </span>
+          <span class="debt-product-due">
+            <small>Debe</small>
+            <b>S/ {{ item.due | number:'1.2-2' }}</b>
+          </span>
+        </div>
+        }
+      </article>
+      } @empty {
+      <p class="search-hint">No hay compras pendientes registradas.</p>
+      }
+
+      <details class="credit-history" open>
+        <summary>
+          Historial de compras fiadas ({{ credit.sales.length }})
+        </summary>
+        @for (purchase of app.creditPurchases; track purchase.sale.id) {
+        <article class="record">
+          <div class="history-record-heading">
+            <b
+              >{{ purchase.sale.created_at }} · S/ {{ purchase.sale.total |
+              number:'1.2-2' }}</b
+            >
+            <small>
+              @if (purchase.due > 0) { Pendiente: S/ {{ purchase.due |
+              number:'1.2-2' }} } @else { Pagada }
+            </small>
+          </div>
+          @for (detail of purchase.historyItems; track detail.id) {
+          <div class="history-product">
+            @if (detail.imageUrl) {
+            <img
+              class="history-product-image"
+              [src]="detail.imageUrl"
+              [alt]="'Imagen de ' + detail.name"
+              loading="lazy"
+            />
+            }
+            <span>
+              {{ detail.name }} × {{ detail.quantity | number:'1.0-3' }} {{
+              detail.unit }} · S/ {{ detail.subtotal | number:'1.2-2' }}
+            </span>
+          </div>
+          }
+        </article>
+        } @empty {
+        <p class="search-hint">Este cliente todavía no tiene compras fiadas.</p>
+        }
+
+        <h3>Historial de abonos</h3>
+        @for (payment of credit.payments; track payment.id) {
+        <div class="record">
+          <b
+            >{{ payment.created_at }} · S/ {{ payment.amount | number:'1.2-2'
+            }}</b
+          >
+          <small
+            >{{ payment.method }} · Saldo luego del abono: S/ {{
+            payment.remaining | number:'1.2-2' }}</small
+          >
+        </div>
+        } @empty {
+        <p class="search-hint">No hay abonos registrados.</p>
+        }
+      </details>
+      }
+    </section>
+  </div>
+</div>

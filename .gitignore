@@ -1,0 +1,19 @@
+.env
+certs/
+backups/
+**/node_modules/
+**/.angular/
+**/dist/
+**/target/
+**/coverage/
+**/.idea/
+# Otras variantes de archivos de entorno
+.env.*
+!.env.example
+
+# Archivos temporales de analisis
+**/.scannerwork/
+**/.sonar/
+
+# Registros de ejecucion
+*.log

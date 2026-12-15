@@ -1,0 +1,46 @@
+@let app = state();
+<h2>Compras</h2>
+<section>
+  <label>Proveedor<input [(ngModel)]="app.supplier" /></label>
+  <div class="fields">
+    <label
+      >Producto<select [(ngModel)]="app.purchaseProduct">
+        <option value="">Seleccionar</option>
+        @for(p of app.products;track p.id){
+        <option [value]="p.id">{{p.name}}</option>
+        }
+      </select></label
+    >
+    <label
+      >Cantidad<input
+        type="number"
+        step="0.001"
+        [(ngModel)]="app.purchaseQty"
+    /></label>
+    <label
+      >Costo unitario<input
+        type="number"
+        step="0.01"
+        [(ngModel)]="app.purchaseCost"
+    /></label>
+    <button (click)="app.addPurchase()">Agregar</button>
+  </div>
+  @for(l of app.purchaseItems;track $index){
+  <div class="line">
+    <span>{{app.find(l.productId)?.name}} × {{l.quantity}}</span
+    ><span>S/ {{l.cost}}</span
+    ><button class="secondary" (click)="app.purchaseItems.splice($index,1)">
+      Quitar
+    </button>
+  </div>
+  }
+  <div class="total">
+    Total <strong>S/ {{app.purchaseTotal|number:'1.2-2'}}</strong>
+  </div>
+  <button
+    [disabled]="app.busy||!!app.pending||!app.supplier||!app.purchaseItems.length"
+    (click)="app.buy()"
+  >
+    Confirmar compra al contado
+  </button>
+</section>

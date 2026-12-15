@@ -1,0 +1,740 @@
+import { Component, inject, ChangeDetectorRef } from "@angular/core";
+import { CommonModule } from "@angular/common";
+import { FormsModule } from "@angular/forms";
+import { ButtonModule } from "primeng/button";
+import { Router, RouterOutlet } from "@angular/router";
+import { KeycloakService } from "./service/keycloak.service";
+import { StoreApiService } from "./service/store-api.service";
+import {
+  Product,
+  ProductSearchPage,
+  TopProduct,
+  Customer,
+  CreditAccount,
+  CreditPayment,
+  CreditSale,
+  CreditSaleDetail,
+  Row,
+  SaleLine,
+} from "./api/models";
+import { lineTotal, newOperationId } from "./shared/money";
+@Component({
+  selector: "app-root",
+  imports: [CommonModule, FormsModule, ButtonModule, RouterOutlet],
+  templateUrl: "./app.html",
+})
+export class App {
+  cdr = inject(ChangeDetectorRef);
+  auth = inject(KeycloakService);
+  api = inject(StoreApiService);
+  router = inject(Router);
+  ready = false;
+  started = false;
+  connecting = false;
+  busy = false;
+  error = "";
+  notice = "";
+  view = "sale";
+  products: Product[] = [];
+  productSearchItems: Product[] = [];
+  productSearchText = "";
+  productSearchCategory = "";
+  productSearchMinPrice: number | null = null;
+  productSearchMaxPrice: number | null = null;
+  productSearchInStock: boolean | null = null;
+  productSearchPage = 0;
+  productSearchSize = 20;
+  productSearchTotalElements = 0;
+  productSearchTotalPages = 0;
+  topProducts: TopProduct[] = [];
+  customers: Customer[] = [];
+  query = "";
+  saleCustomerQuery = "";
+  creditCustomerQuery = "";
+  creditCustomerView: "debtors" | "all" = "debtors";
+  barcode = "";
+  cart: SaleLine[] = [];
+  method = "CASH";
+  customerId = "";
+  supplier = "";
+  purchaseItems: SaleLine[] = [];
+  purchaseProduct = "";
+  purchaseQty = 1;
+  purchaseCost = 1;
+  selected = "";
+  credit: CreditAccount | null = null;
+  payment = 0;
+  paymentMethod = "CASH";
+  date = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "America/Lima",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  summary: Row | null = null;
+  history: Row[] = [];
+  historyKind = "sale";
+  adjustProduct = "";
+  adjustQty = 0;
+  reason = "";
+  expense = 0;
+  expenseMethod = "CASH";
+  expenseReason = "";
+  product = {
+    name: "",
+    category: "Abarrotes",
+    unit: "UNIT",
+    barcode: "",
+    price: 1,
+    cost: 0,
+    stock: 0,
+  };
+  newProductImage: File | null = null;
+  editingProductId = "";
+  editProductPrice = 0;
+  editProductStock = 0;
+  editProductReason = "";
+  customer = { name: "", phone: "" };
+  seller = { name: "", username: "", email: "", password: "" };
+  pending: { path: string; body: any } | null = null;
+  get menu() {
+    return this.auth.admin
+      ? [
+          ["sale", "Venta rápida"],
+          ["product", "Productos"],
+          ["purchase", "Compras"],
+          ["credit", "Fiados"],
+          ["inventory", "Inventario"],
+          ["cash", "Caja y reportes"],
+          ["seller", "Vendedores"],
+        ]
+      : [
+          ["sale", "Venta rápida"],
+          ["credit", "Fiados"],
+        ];
+  }
+  get visible() {
+    let q = this.query.toLowerCase().trim();
+    return this.products.filter((p) =>
+      [p.name, p.category, p.barcode ?? ""].some((x) =>
+        x.toLowerCase().includes(q),
+      ),
+    );
+  }
+  get saleCustomerMatches() {
+    return this.matchCustomers(this.saleCustomerQuery, 8);
+  }
+  get creditCustomerMatches() {
+    const query = this.creditCustomerQuery.trim();
+    const term = this.normalizeCustomerText(query);
+    const phoneTerm = query.replace(/\D/g, "");
+    const customers =
+      this.creditCustomerView === "debtors"
+        ? this.debtors
+        : this.customers.filter((customer) => customer.active);
+    if (!term && this.creditCustomerView === "all") return [];
+    return customers
+      .filter(
+        (customer) =>
+          !term ||
+          this.normalizeCustomerText(customer.name).includes(term) ||
+          (!!phoneTerm &&
+            (customer.phone ?? "").replace(/\D/g, "").includes(phoneTerm)),
+      )
+      .slice(0, 30);
+  }
+  get debtors() {
+    return this.customers
+      .filter((customer) => customer.active && customer.balance > 0)
+      .sort((a, b) => b.balance - a.balance);
+  }
+  get debtorsTotal() {
+    return this.debtors.reduce(
+      (total, customer) => total + customer.balance,
+      0,
+    );
+  }
+  get creditPurchases() {
+    const account = this.credit;
+    if (!account) return [];
+
+    const sales = [...account.sales].sort(
+      (a, b) => this.timeValue(a.created_at) - this.timeValue(b.created_at),
+    );
+    const events: Array<
+      | { at: number; sale: CreditSale; payment?: never }
+      | { at: number; payment: CreditPayment; sale?: never }
+    > = [
+      ...sales.map((sale) => ({
+        at: this.timeValue(sale.created_at),
+        sale,
+      })),
+      ...account.payments.map((payment) => ({
+        at: this.timeValue(payment.created_at),
+        payment,
+      })),
+    ];
+    events.sort((a, b) => {
+      if (a.at !== b.at) return a.at - b.at;
+      if (!!a.sale === !!b.sale) return 0;
+      return a.sale ? -1 : 1;
+    });
+
+    const openSales: CreditSale[] = [];
+    const remaining = new Map<string, number>();
+    for (const event of events) {
+      if (event.sale) {
+        openSales.push(event.sale);
+        remaining.set(event.sale.id, this.cents(event.sale.total));
+        continue;
+      }
+      let payment = this.cents(event.payment.amount);
+      for (const sale of openSales) {
+        if (payment <= 0) break;
+        const due = remaining.get(sale.id) ?? 0;
+        const applied = Math.min(due, payment);
+        remaining.set(sale.id, due - applied);
+        payment -= applied;
+      }
+    }
+
+    return [...sales].reverse().map((sale) => {
+      const dueCents = remaining.get(sale.id) ?? 0;
+      const details = account.details.filter(
+        (detail) => detail.sale_id === sale.id,
+      );
+      return {
+        sale,
+        due: dueCents / 100,
+        items: this.allocateItems(details, dueCents),
+        historyItems: details,
+      };
+    });
+  }
+  get pendingCreditPurchases() {
+    return this.creditPurchases.filter((purchase) => purchase.due > 0);
+  }
+  get creditAllocationMatchesBalance() {
+    const account = this.credit;
+    if (!account) return true;
+    const ledgerBalance = this.creditPurchases.reduce(
+      (total, purchase) => total + purchase.due,
+      0,
+    );
+    return Math.abs(ledgerBalance - account.customer.balance) < 0.02;
+  }
+  get selectedSaleCustomer() {
+    return this.customers.find((customer) => customer.id === this.customerId);
+  }
+  get editedProduct() {
+    return this.find(this.editingProductId);
+  }
+  private matchCustomers(query: string, limit: number) {
+    const term = this.normalizeCustomerText(query.trim());
+    const phoneTerm = query.replace(/\D/g, "");
+    if (!term) return [];
+    return this.customers
+      .filter(
+        (customer) =>
+          customer.active &&
+          (this.normalizeCustomerText(customer.name).includes(term) ||
+            (!!phoneTerm &&
+              (customer.phone ?? "").replace(/\D/g, "").includes(phoneTerm))),
+      )
+      .slice(0, limit);
+  }
+  private normalizeCustomerText(value: string) {
+    return value
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLocaleLowerCase();
+  }
+  private timeValue(value: string) {
+    const time = Date.parse(value);
+    return Number.isNaN(time) ? 0 : time;
+  }
+  private cents(value: number) {
+    return Math.max(0, Math.round(value * 100));
+  }
+  private allocateItems(details: CreditSaleDetail[], dueCents: number) {
+    if (!details.length || dueCents <= 0) return [];
+    const detailCents = details.map((detail) => this.cents(detail.subtotal));
+    const subtotalCents = detailCents.reduce(
+      (total, subtotal) => total + subtotal,
+      0,
+    );
+    if (subtotalCents === 0) return [];
+
+    const allocations = detailCents.map((subtotal, index) => {
+      const exact = (subtotal * dueCents) / subtotalCents;
+      return {
+        index,
+        cents: Math.floor(exact),
+        remainder: exact - Math.floor(exact),
+      };
+    });
+    let remainingCents =
+      dueCents -
+      allocations.reduce((total, allocation) => total + allocation.cents, 0);
+    const byRemainder = [...allocations].sort(
+      (a, b) => b.remainder - a.remainder || a.index - b.index,
+    );
+    for (let index = 0; remainingCents > 0; index++, remainingCents--) {
+      byRemainder[index % byRemainder.length].cents++;
+    }
+
+    return details
+      .map((detail, index) => ({
+        detail,
+        due: allocations[index].cents / 100,
+      }))
+      .filter((item) => item.due > 0);
+  }
+  get total() {
+    return this.cart.reduce(
+      (s, l) => s + lineTotal(l.quantity, this.find(l.productId)?.price ?? 0),
+      0,
+    );
+  }
+  get purchaseTotal() {
+    return this.purchaseItems.reduce(
+      (s, l) => s + lineTotal(l.quantity, l.cost ?? 0),
+      0,
+    );
+  }
+  find(id: string) {
+    return this.products.find((p) => p.id === id);
+  }
+  async enter(): Promise<void> {
+    if (this.connecting) return;
+    this.started = true;
+    this.connecting = true;
+    this.error = "";
+    await this.initialize();
+    this.connecting = false;
+  }
+  private async initialize(): Promise<void> {
+    try {
+      await this.auth.init();
+      const requestedView = this.router.url
+        .split("?")[0]
+        .replace(/^\/|\/$/g, "");
+      if (this.menu.some(([key]) => key === requestedView)) {
+        this.view = requestedView;
+      } else {
+        this.view = "sale";
+        await this.router.navigateByUrl("/sale");
+      }
+      const p = localStorage.getItem("store-pending-" + this.auth.name);
+      if (p) this.pending = JSON.parse(p);
+      await this.refresh();
+      this.ready = true;
+      if (this.view === "cash") await this.getSummary();
+      if (this.view === "inventory") await this.loadHistory("stock");
+    } catch (e) {
+      this.error = this.message(e);
+    } finally {
+      this.cdr.markForCheck();
+    }
+  }
+  async refresh() {
+    [this.products, this.customers, this.topProducts] = await Promise.all([
+      this.api.get<Product[]>("product/getall"),
+      this.api.get<Customer[]>("customer/getall"),
+      this.api.get<TopProduct[]>("sale/top-products"),
+    ]);
+    if (this.view === "product") await this.fetchProductSearch();
+    this.cdr.markForCheck();
+  }
+  message(e: any) {
+    return (
+      e?.error?.listMessage?.join(" ") ??
+      e?.message ??
+      "No se pudo contactar al servidor."
+    );
+  }
+  async run(fn: () => Promise<void>) {
+    if (this.busy) return;
+    this.busy = true;
+    this.error = "";
+    this.notice = "";
+    try {
+      await fn();
+    } catch (e) {
+      this.error = this.message(e);
+    } finally {
+      this.busy = false;
+      this.cdr.markForCheck();
+    }
+  }
+  async switch(v: string) {
+    if (!this.menu.some(([key]) => key === v)) return;
+    this.view = v;
+    this.error = "";
+    this.notice = "";
+    await this.router.navigateByUrl("/" + v);
+    if (v === "product") await this.loadProductSearch();
+    if (v === "cash") await this.loadSummary();
+    if (v === "inventory") await this.loadHistory("stock");
+  }
+  async searchProductCatalog() {
+    this.productSearchPage = 0;
+    await this.loadProductSearch();
+  }
+  async clearProductSearch() {
+    this.productSearchText = "";
+    this.productSearchCategory = "";
+    this.productSearchMinPrice = null;
+    this.productSearchMaxPrice = null;
+    this.productSearchInStock = null;
+    await this.searchProductCatalog();
+  }
+  async changeProductSearchPage(change: number) {
+    const nextPage = this.productSearchPage + change;
+    if (nextPage < 0 || nextPage >= this.productSearchTotalPages) return;
+    this.productSearchPage = nextPage;
+    await this.loadProductSearch();
+  }
+  private async loadProductSearch() {
+    await this.run(() => this.fetchProductSearch());
+  }
+  private async fetchProductSearch() {
+    const result: ProductSearchPage = await this.api.searchProducts({
+      text: this.productSearchText.trim() || undefined,
+      category: this.productSearchCategory.trim() || undefined,
+      minPrice: this.productSearchMinPrice ?? undefined,
+      maxPrice: this.productSearchMaxPrice ?? undefined,
+      inStock: this.productSearchInStock ?? undefined,
+      page: this.productSearchPage,
+      size: this.productSearchSize,
+    });
+    this.productSearchItems = result.items;
+    this.productSearchPage = result.page;
+    this.productSearchTotalElements = result.totalElements;
+    this.productSearchTotalPages = result.totalPages;
+  }
+  add(p: Pick<Product, "id" | "unit">) {
+    const old = this.cart.find((l) => l.productId === p.id);
+    if (old) old.quantity += p.unit === "KG" ? 0.5 : 1;
+    else
+      this.cart.push({ productId: p.id, quantity: p.unit === "KG" ? 0.5 : 1 });
+  }
+  scan() {
+    const p = this.products.find((p) => p.barcode === this.barcode.trim());
+    if (p) this.add(p);
+    else this.error = "Código no encontrado.";
+    this.barcode = "";
+  }
+  remove(i: number) {
+    this.cart.splice(i, 1);
+  }
+  async write(path: string, body: any) {
+    if (this.pending) {
+      this.error =
+        "Existe una operación pendiente. Verifícala antes de continuar.";
+      return;
+    }
+    await this.run(async () => {
+      const request = {
+        path,
+        body: JSON.parse(
+          JSON.stringify({ ...body, operationId: newOperationId() }),
+        ),
+      };
+      localStorage.setItem(
+        "store-pending-" + this.auth.name,
+        JSON.stringify(request),
+      );
+      this.pending = request;
+      await this.sendPending();
+    });
+  }
+  async sendPending() {
+    const p = this.pending;
+    if (!p) return;
+    try {
+      await this.api.post(p.path, p.body);
+    } catch (e: any) {
+      if (e?.status === 400 || e?.status === 409) {
+        this.clearPending();
+      }
+      throw e;
+    }
+    this.clearPending();
+    if (p.path === "sale/insert") this.cart = [];
+    if (p.path === "purchase/insert") this.purchaseItems = [];
+    if (p.path === "credit/payment/insert") this.payment = 0;
+    if (p.path === "product/update") this.cancelProductEdit();
+    this.notice = "Operación confirmada por el servidor.";
+    try {
+      await this.refresh();
+      if (this.view === "credit" && this.selected) await this.getCredit();
+      if (this.view === "cash") await this.getSummary();
+    } catch (e) {
+      this.error =
+        "Operación guardada, pero no se pudieron actualizar las consultas.";
+    }
+  }
+  clearPending() {
+    localStorage.removeItem("store-pending-" + this.auth.name);
+    this.pending = null;
+  }
+  async retry() {
+    await this.run(() => this.sendPending());
+  }
+  async sell() {
+    if (!this.cart.length || !confirm("¿Confirmar venta?")) return;
+    await this.write("sale/insert", {
+      items: this.cart,
+      method: this.method,
+      customerId: this.method === "CREDIT" ? this.customerId : null,
+    });
+  }
+  addPurchase() {
+    if (
+      !this.purchaseProduct ||
+      this.purchaseQty <= 0 ||
+      this.purchaseCost <= 0
+    )
+      return;
+    this.purchaseItems.push({
+      productId: this.purchaseProduct,
+      quantity: this.purchaseQty,
+      cost: this.purchaseCost,
+    });
+  }
+  async buy() {
+    if (this.purchaseItems.length && confirm("¿Confirmar compra al contado?"))
+      await this.write("purchase/insert", {
+        supplier: this.supplier,
+        items: this.purchaseItems,
+      });
+  }
+  async saveProduct() {
+    if (this.pending) return;
+    await this.run(async () => {
+      const selectedImage = this.newProductImage;
+      if (selectedImage && selectedImage.size > 5 * 1024 * 1024) {
+        this.error = "La imagen debe pesar como máximo 5 MB.";
+        return;
+      }
+      const created = await this.api.post<Product>(
+        "product/insert",
+        this.product,
+      );
+      this.product = {
+        name: "",
+        category: "Abarrotes",
+        unit: "UNIT",
+        barcode: "",
+        price: 1,
+        cost: 0,
+        stock: 0,
+      };
+      this.newProductImage = null;
+      await this.refresh();
+      this.notice = "Producto registrado.";
+      if (selectedImage) {
+        this.notice = "Producto registrado. Guardando su imagen...";
+        const updated = await this.api.uploadProductImage<Product>(
+          created.id,
+          selectedImage,
+        );
+        this.products = this.products.map((product) =>
+          product.id === updated.id ? updated : product,
+        );
+        this.productSearchItems = this.productSearchItems.map((product) =>
+          product.id === updated.id ? updated : product,
+        );
+        this.topProducts = this.topProducts.map((product) =>
+          product.id === updated.id
+            ? { ...product, imageUrl: updated.imageUrl }
+            : product,
+        );
+        this.notice = "Producto registrado con su imagen.";
+      }
+    });
+  }
+  selectNewProductImage(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    this.newProductImage = input.files?.[0] ?? null;
+    if (this.newProductImage && this.newProductImage.size > 5 * 1024 * 1024) {
+      this.error = "La imagen debe pesar como máximo 5 MB.";
+      this.newProductImage = null;
+      input.value = "";
+      return;
+    }
+    this.error = "";
+  }
+  async uploadProductImage(productId: string, event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const image = input.files?.[0];
+    input.value = "";
+    if (!image) return;
+    if (image.size > 5 * 1024 * 1024) {
+      this.error = "La imagen debe pesar como máximo 5 MB.";
+      return;
+    }
+    await this.run(async () => {
+      const updated = await this.api.uploadProductImage<Product>(
+        productId,
+        image,
+      );
+      this.products = this.products.map((product) =>
+        product.id === updated.id ? updated : product,
+      );
+      this.productSearchItems = this.productSearchItems.map((product) =>
+        product.id === updated.id ? updated : product,
+      );
+      this.topProducts = this.topProducts.map((product) =>
+        product.id === updated.id
+          ? { ...product, imageUrl: updated.imageUrl }
+          : product,
+      );
+      this.notice = "Imagen del producto actualizada.";
+    });
+  }
+  startProductEdit(product: Product) {
+    this.editingProductId = product.id;
+    this.editProductPrice = product.price;
+    this.editProductStock = product.stock;
+    this.editProductReason = "";
+    this.error = "";
+    this.notice = "";
+  }
+  cancelProductEdit() {
+    this.editingProductId = "";
+    this.editProductPrice = 0;
+    this.editProductStock = 0;
+    this.editProductReason = "";
+  }
+  async updateProduct() {
+    const product = this.editedProduct;
+    if (!product) return;
+    if (!Number.isFinite(this.editProductPrice) || this.editProductPrice <= 0) {
+      this.error = "El precio debe ser mayor que cero.";
+      return;
+    }
+    if (!Number.isFinite(this.editProductStock) || this.editProductStock < 0) {
+      this.error = "El stock final no puede ser negativo.";
+      return;
+    }
+    if (
+      this.editProductStock !== product.stock &&
+      !this.editProductReason.trim()
+    ) {
+      this.error = "Indica el motivo para registrar el cambio de stock.";
+      return;
+    }
+    await this.write("product/update", {
+      productId: product.id,
+      price: this.editProductPrice,
+      stock: this.editProductStock,
+      reason: this.editProductReason.trim(),
+    });
+  }
+  async saveCustomer() {
+    if (this.pending) return;
+    await this.run(async () => {
+      await this.api.post("customer/insert", this.customer);
+      this.notice = "Cliente registrado.";
+      this.customer = { name: "", phone: "" };
+      await this.refresh();
+    });
+  }
+  async createSeller() {
+    if (!this.auth.admin) {
+      this.error = "Solo un administrador puede registrar vendedores.";
+      return;
+    }
+    await this.run(async () => {
+      await this.api.post("admin/users/seller", this.seller);
+      this.notice =
+        "Vendedor registrado. Deberá cambiar la contraseña al iniciar sesión.";
+      this.seller = { name: "", username: "", email: "", password: "" };
+    });
+  }
+  async getCredit() {
+    this.credit = this.selected
+      ? await this.api.get<CreditAccount>(
+          "credit/getbycustomer/" + encodeURIComponent(this.selected),
+        )
+      : null;
+  }
+  async loadCredit() {
+    await this.run(() => this.getCredit());
+  }
+  async selectCreditCustomer(customer: Customer) {
+    this.selected = customer.id;
+    this.creditCustomerQuery = customer.name;
+    await this.loadCredit();
+  }
+  searchCreditCustomers(query: string) {
+    this.creditCustomerQuery = query;
+    this.selected = "";
+    this.credit = null;
+  }
+  setCreditCustomerView(view: "debtors" | "all") {
+    this.creditCustomerView = view;
+    this.creditCustomerQuery = "";
+    this.selected = "";
+    this.credit = null;
+  }
+  searchSaleCustomers(query: string) {
+    this.saleCustomerQuery = query;
+    this.customerId = "";
+  }
+  paymentMethodChanged(method: string) {
+    this.method = method;
+    this.customerId = "";
+    this.saleCustomerQuery = "";
+  }
+  async pay() {
+    if (this.selected && this.payment > 0 && confirm("¿Confirmar abono?"))
+      await this.write("credit/payment/insert", {
+        customerId: this.selected,
+        amount: this.payment,
+        method: this.paymentMethod,
+      });
+  }
+  async adjust() {
+    if (confirm("¿Confirmar ajuste de inventario?"))
+      await this.write("inventory/adjust", {
+        productId: this.adjustProduct,
+        quantity: this.adjustQty,
+        reason: this.reason,
+      });
+  }
+  async addExpense() {
+    if (confirm("¿Confirmar egreso?"))
+      await this.write("cash/expense", {
+        amount: this.expense,
+        method: this.expenseMethod,
+        reason: this.expenseReason,
+      });
+  }
+  async getSummary() {
+    this.summary = await this.api.get<Row>(
+      "cash/summary?date=" + encodeURIComponent(this.date),
+    );
+  }
+  async loadSummary() {
+    await this.run(() => this.getSummary());
+  }
+  async loadHistory(kind: string) {
+    this.historyKind = kind;
+    await this.run(async () => {
+      this.history = await this.api.get<Row[]>(
+        (kind === "stock" ? "inventory" : kind) + "/getall",
+      );
+    });
+  }
+  async logout() {
+    try {
+      await this.auth.logout();
+    } catch (e) {
+      this.error = this.message(e);
+      this.cdr.markForCheck();
+    }
+  }
+}

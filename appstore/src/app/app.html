@@ -1,0 +1,123 @@
+@if(!started){
+<header class="landing-header">
+  <a class="brand" href="/" aria-label="Huachito, inicio"
+    ><span class="brand-mark">H</span
+    ><span>HUACHITO<small>TIENDA Y CRÉDITOS</small></span></a
+  ><button (click)="enter()">Ingresar</button>
+</header>
+} @else{
+<header>
+  <div>
+    <span class="eyebrow">PANEL DE VENTAS</span>
+    <h1>HUACHITO</h1>
+  </div>
+  @if(ready){
+  <div class="account">
+    <span>Vendedor · {{auth.name}}</span>
+    <button class="secondary" (click)="logout()">Cambiar vendedor</button>
+  </div>
+  }
+</header>
+} @if(!started){
+<main class="landing-main">
+  <section class="landing-hero">
+    <div class="hero-copy">
+      <p class="hero-eyebrow">VENTAS Y CRÉDITOS EN UN SOLO LUGAR</p>
+      <h1>HUACHITO, tu tienda bajo control.</h1>
+      <p class="hero-description">
+        Atiende rápido, encuentra clientes sin perder tiempo y mantén tus
+        ventas, créditos e inventario organizados.
+      </p>
+      <div class="hero-actions">
+        <button (click)="enter()">
+          Ingresar al sistema <span aria-hidden="true">→</span></button
+        ><span>Acceso seguro para cada vendedor</span>
+      </div>
+    </div>
+    <aside class="dashboard-card" aria-label="Resumen de funciones">
+      <div class="dashboard-top">
+        <span class="dashboard-dot"></span><span>TODO EN ORDEN</span
+        ><span class="dashboard-menu">•••</span>
+      </div>
+      <div class="dashboard-title">El día a día, más claro</div>
+      <div class="dashboard-row">
+        <span class="feature-icon sales-icon">↗</span
+        ><span><b>Ventas rápidas</b><small>Atiende con agilidad</small></span
+        ><span class="row-check">✓</span>
+      </div>
+      <div class="dashboard-row">
+        <span class="feature-icon stock-icon">▦</span
+        ><span
+          ><b>Inventario al día</b><small>Controla cada movimiento</small></span
+        ><span class="row-check">✓</span>
+      </div>
+      <div class="dashboard-row">
+        <span class="feature-icon cash-icon">$</span
+        ><span
+          ><b>Caja organizada</b><small>Consulta tus operaciones</small></span
+        ><span class="row-check">✓</span>
+      </div>
+      <div class="dashboard-footer">
+        <span>Simple para tu tienda</span><span>● ● ●</span>
+      </div>
+    </aside>
+  </section>
+  <section class="landing-features">
+    <article>
+      <span class="feature-number">01</span>
+      <h2>Vende mejor</h2>
+      <p>
+        Encuentra productos, registra ventas y consulta los fiados con pocos
+        pasos.
+      </p>
+    </article>
+    <article>
+      <span class="feature-number">02</span>
+      <h2>Cuida tu stock</h2>
+      <p>Registra compras y ajustes para saber qué tienes disponible.</p>
+    </article>
+    <article>
+      <span class="feature-number">03</span>
+      <h2>Decide con claridad</h2>
+      <p>Revisa caja, movimientos y reportes de tu negocio.</p>
+    </article>
+  </section>
+  <footer class="landing-footer">
+    <span>HUACHITO · GESTIÓN DE TIENDA</span
+    ><span>Tu negocio, organizado cada día.</span>
+  </footer>
+</main>
+} @else if(!ready){
+<main>
+  <p>Conectando con el sistema local...</p>
+  @if(connecting){
+  <p>Abriendo el acceso seguro...</p>
+  }@if(error){
+  <p class="error">{{error}}</p>
+  <button (click)="enter()">Reintentar</button>}
+</main>
+} @else{
+<nav class="main-nav" aria-label="Secciones principales">
+  @for(m of menu;track m[0]){<button
+    [class.selected]="view===m[0]"
+    (click)="switch(m[0])"
+  >
+    {{m[1]}}</button
+  >}
+</nav>
+<main>
+  @if(error){
+  <div class="error" role="alert">{{error}}</div>
+  }@if(notice){
+  <div class="notice" role="status">{{notice}}</div>
+  } @if(pending){
+  <div class="error">
+    Operación sin confirmación. No la vuelvas a ingresar.
+    <button (click)="retry()" [disabled]="busy">
+      Consultar / reintentar misma operación
+    </button>
+  </div>
+  }
+  <router-outlet [routerOutletData]="this"></router-outlet>
+</main>
+}

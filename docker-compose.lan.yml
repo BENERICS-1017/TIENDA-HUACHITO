@@ -1,0 +1,7 @@
+services:
+  frontend:
+    ports: !override
+      - "${BIND_IP:?Configure BIND_IP}:443:443"
+    volumes:
+      - ./appstore/nginx.lan.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certs:/etc/nginx/certs:ro
