@@ -817,10 +817,6 @@
   white-space: nowrap;
 }
 
-.inventory-table .mobile-label {
-  display: none;
-}
-
 .table-image-upload {
   position: relative;
   width: max-content;
@@ -940,45 +936,8 @@
     overflow-wrap: anywhere;
   }
 
-  .inventory-table,
-  .inventory-table tbody {
-    display: block;
-  }
-
-  .inventory-table thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
-  .inventory-table tbody tr {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 11px 8px;
-    margin-bottom: 10px;
-    padding: 12px;
-    border: 1px solid var(--border);
-    border-radius: 9px;
-  }
-
-  .inventory-table tbody :is(th, td) {
-    padding: 0;
-    border: 0;
-    text-align: start;
-    white-space: normal;
-  }
-
-  .inventory-table .inventory-name {
-    grid-column: 1 / -1;
-  }
-
-  .inventory-table .mobile-label {
-    display: block;
-    margin-bottom: 3px;
-    color: var(--muted);
-    font-size: 12px;
+  .inventory-table :is(th, td) {
+    padding: 8px;
   }
 }
 

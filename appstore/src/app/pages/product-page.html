@@ -129,41 +129,40 @@
 <section>
   <h3>Existencias</h3>
   <div class="scroll">
-    <table class="inventory-table" role="table" aria-label="Existencias de productos">
-      <thead role="rowgroup">
-        <tr role="row">
-          <th role="columnheader" scope="col">Producto</th>
-          <th role="columnheader" scope="col">Unidad</th>
-          <th role="columnheader" scope="col" class="numeric">Stock</th>
-          <th role="columnheader" scope="col" class="numeric">Precio</th>
-          <th role="columnheader" scope="col" class="numeric">Costo promedio</th>
+    <table class="inventory-table" aria-label="Existencias de productos">
+      <thead>
+        <tr>
+          <th scope="col">Producto</th>
+          <th scope="col">Unidad</th>
+          <th scope="col" class="numeric">Stock</th>
+          <th scope="col" class="numeric">Precio</th>
+          <th scope="col" class="numeric">Costo promedio</th>
           @if(app.auth.admin){
-          <th role="columnheader" scope="col">Imagen</th>
-          <th role="columnheader" scope="col">Acciones</th>
+          <th scope="col">Imagen</th>
+          <th scope="col">Acciones</th>
           }
         </tr>
       </thead>
-      <tbody role="rowgroup">
+      <tbody>
         @for(p of app.productSearchItems;track p.id){
-        <tr role="row">
-          <th role="rowheader" scope="row" class="inventory-name">{{ p.name }}</th>
-          <td role="cell"><span class="mobile-label" aria-hidden="true">Unidad</span>{{ p.unit }}</td>
-          <td role="cell" class="numeric">
-            <span class="mobile-label" aria-hidden="true">Stock</span>
+        <tr>
+          <th scope="row" class="inventory-name">{{ p.name }}</th>
+          <td>{{ p.unit }}</td>
+          <td class="numeric">
             <span [class.status-tag]="p.stock <= 3" [class.expense]="p.stock <= 3">
               {{ p.stock | number:'1.0-3' }}
               @if (p.stock <= 3) { · {{ p.stock <= 0 ? 'Agotado' : 'Bajo' }} }
             </span>
           </td>
-          <td role="cell" class="numeric"><span class="mobile-label" aria-hidden="true">Precio</span>{{ p.price | soles }}</td>
-          <td role="cell" class="numeric"><span class="mobile-label" aria-hidden="true">Costo promedio</span>{{ p.cost | soles }}</td>
+          <td class="numeric">{{ p.price | soles }}</td>
+          <td class="numeric">{{ p.cost | soles }}</td>
           @if(app.auth.admin){
-          <td role="cell">
+          <td>
             <label class="table-image-upload">
               @if(p.imageUrl){<img
                 class="product-thumb"
                 [src]="p.imageUrl"
-                [alt]="'Imagen de '+p.name"
+                [alt]="p.name"
                 loading="lazy"
               />}@else{<span
                 class="product-thumb-placeholder"
@@ -180,7 +179,7 @@
               <span class="upload-caption">{{ p.imageUrl ? 'Cambiar foto' : 'Añadir foto' }}</span>
             </label>
           </td>
-          <td role="cell">
+          <td>
             <button
               class="secondary"
               type="button"
