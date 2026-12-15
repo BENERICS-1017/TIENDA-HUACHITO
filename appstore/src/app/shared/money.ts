@@ -1,4 +1,17 @@
 export function lineTotal(quantity: number, price: number): number {
+  const thousandths = Math.round(quantity * 1000);
+  const cents = Math.round(price * 100);
+  if (
+    Number.isSafeInteger(thousandths) && Number.isSafeInteger(cents) &&
+    thousandths >= 0 && cents >= 0 &&
+    thousandths / 1000 === quantity && cents / 100 === price
+  ) {
+    // Match the backend's HALF_UP on supported nonnegative inputs.
+    const roundedCents = (BigInt(thousandths) * BigInt(cents) + 500n) / 1000n;
+    return Number(roundedCents) / 100;
+  }
+
+  // Input fields can briefly contain values outside server precision while being edited.
   return Math.round((quantity * price + Number.EPSILON) * 100) / 100;
 }
 export function newOperationId(): string {
