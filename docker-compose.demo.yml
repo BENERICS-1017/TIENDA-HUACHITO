@@ -1,0 +1,77 @@
+
+
+name: huachito-demo
+
+services:
+  mariadb:
+    image: mariadb:11.8
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Ejecute setup.ps1}
+      MARIADB_DATABASE: store
+      MARIADB_USER: store_user
+      MARIADB_PASSWORD: ${DB_PASSWORD:?Ejecute setup.ps1}
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD:?Ejecute setup.ps1}
+    volumes:
+      - store_data:/var/lib/mysql
+      - ./apistore/dbscript/db.sql:/docker-entrypoint-initdb.d/01-store.sql:ro
+      - ./apistore/dbscript/02-keycloak.sh:/docker-entrypoint-initdb.d/02-keycloak.sh:ro
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4.2
+    restart: unless-stopped
+    command: [start, --import-realm]
+    environment:
+      KC_DB: mariadb
+      KC_DB_URL: jdbc:mariadb://mariadb:3306/keycloak
+      KC_DB_USERNAME: keycloak_user
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_ADMIN_USERNAME:-storeadmin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:?Ejecute setup.ps1}
+      KC_HTTP_ENABLED: 'true'
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_HOSTNAME: ${PUBLIC_URL:-http://127.0.0.1:8088}/auth
+      KC_HOSTNAME_ADMIN: http://127.0.0.1:8090/auth
+      KC_PROXY_HEADERS: xforwarded
+    volumes:
+      - ./keycloak/store-realm-realm.json:/opt/keycloak/data/import/store-realm-realm.json:ro
+    depends_on:
+      mariadb:
+        condition: service_healthy
+
+  backend:
+    build: ./apistore
+    restart: unless-stopped
+    environment:
+      DB_URL: jdbc:mariadb://mariadb:3306/store
+      DB_USER: store_user
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_ISSUER: ${PUBLIC_URL:-http://127.0.0.1:8088}/auth/realms/store-realm
+      JWT_JWKS: http://keycloak:8080/auth/realms/store-realm/protocol/openid-connect/certs
+      KEYCLOAK_ADMIN_URL: http://keycloak:8080/auth
+      KEYCLOAK_REALM: store-realm
+      PRODUCT_IMAGE_DIR: /data/product-images
+      TZ: America/Lima
+    volumes:
+      - product_images:/data/product-images
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+
+  frontend:
+    build: ./appstore
+    restart: unless-stopped
+    ports:
+      - "${BIND_IP:-127.0.0.1}:8090:80"
+    depends_on: [backend, keycloak]
+
+volumes:
+  store_data:
+  product_images:
