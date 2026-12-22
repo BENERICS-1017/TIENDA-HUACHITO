@@ -20,7 +20,7 @@ import {
   Row,
   SaleLine,
 } from "./api/models";
-import { lineTotal, newOperationId } from "./shared/money";
+import { isStoreDecimal, lineTotal, newOperationId } from "./shared/money";
 
 const DEFAULT_PRODUCT = {
   name: "",
@@ -330,10 +330,7 @@ export class App {
   }
   saleQuantityValid(line: SaleLine) {
     const product = this.find(line.productId);
-    const quantity = line.quantity;
-    const scale = product?.unit === "KG" ? 1000 : 1;
-    return !!product && Number.isFinite(quantity) && quantity > 0 &&
-      quantity <= 99999999 && Math.round(quantity * scale) / scale === quantity;
+    return !!product && isStoreDecimal(line.quantity, product.unit === "KG" ? 3 : 0);
   }
   get canConfirmSale() {
     const validPayment = this.method === "CREDIT"
@@ -649,8 +646,23 @@ export class App {
         items: this.purchaseItems,
       });
   }
+  get productRegistrationError() {
+    const { name, category, barcode, unit, price, cost, stock } = this.product;
+    if (!name.trim() || name.length > 150) return "Escribe un nombre de hasta 150 caracteres.";
+    if (!category.trim() || category.length > 80) return "Escribe una categoría de hasta 80 caracteres.";
+    if (barcode.length > 80) return "El código de barras admite hasta 80 caracteres.";
+    if (!["UNIT", "KG", "PACK", "BOX"].includes(unit)) return "Elige una unidad válida.";
+    if (!isStoreDecimal(price, 2)) return "Ingresa un precio positivo con hasta dos decimales.";
+    if (!isStoreDecimal(cost, 2, true)) return "Ingresa un costo no negativo con hasta dos decimales.";
+    if (!isStoreDecimal(stock, unit === "KG" ? 3 : 0, true)) {
+      return unit === "KG"
+        ? "Ingresa un stock no negativo con hasta tres decimales."
+        : "Ingresa un stock entero no negativo.";
+    }
+    return "";
+  }
   async saveProduct() {
-    if (this.pending) return;
+    if (this.pending || this.productRegistrationError) return;
     await this.run(async () => {
       const selectedImage = this.newProductImage;
       if (selectedImage && selectedImage.size > MAX_PRODUCT_IMAGE_SIZE) {

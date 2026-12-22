@@ -3,16 +3,19 @@
 @if(app.view==='product'){
 <section>
   <h3>Nuevo producto</h3>
-  <form (ngSubmit)="app.saveProduct()" class="fields">
+  <form #productForm="ngForm" (ngSubmit)="app.saveProduct()" class="fields"
+    [attr.aria-describedby]="productForm.submitted && app.productRegistrationError ? 'product-registration-error' : null">
     <label
       >Nombre / variante<input
         name="name"
+        maxlength="150"
         required
         [(ngModel)]="app.product.name"
     /></label>
     <label
       >Categoría<input
         name="category"
+        maxlength="80"
         required
         [(ngModel)]="app.product.category"
     /></label>
@@ -25,7 +28,7 @@
       </select></label
     >
     <label
-      >Código de barras<input name="barcode" [(ngModel)]="app.product.barcode"
+      >Código de barras<input name="barcode" maxlength="80" [(ngModel)]="app.product.barcode"
     /></label>
     <label
       >Precio de venta<input
@@ -49,7 +52,7 @@
       >Stock inicial<input
         name="stock"
         type="number"
-        step="0.001"
+        [step]="app.product.unit === 'KG' ? 0.001 : 1"
         min="0"
         [(ngModel)]="app.product.stock"
         required
@@ -68,6 +71,9 @@
       Guardar producto
     </button>
   </form>
+  @if (productForm.submitted && app.productRegistrationError; as error) {
+  <p id="product-registration-error" role="alert" class="line-error">{{ error }}</p>
+  }
 </section>
 }
 <section>

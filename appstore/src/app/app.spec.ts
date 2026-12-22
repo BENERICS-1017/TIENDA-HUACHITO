@@ -555,6 +555,33 @@ describe("App", () => {
     expect(localStorage.getItem("store-pending-test-user")).toBeNull();
   });
 
+  it.each([
+    { name: " " }, { category: "" }, { price: 0 }, { cost: -1 },
+    { price: 1.001 }, { stock: 0.5 }, { unit: "OTHER" }, { barcode: "x".repeat(81) },
+  ])("evita guardar un producto con datos inválidos: %j", async (changes) => {
+    app.product = { ...app.product, name: "Arroz", ...changes };
+    await app.saveProduct();
+    expect(app.productRegistrationError).not.toBe("");
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("valida el envío del formulario de productos y acepta stock en kilos", async () => {
+    await app.enter();
+    await app.switch("product");
+    fixture.detectChanges();
+
+    const form = fixture.nativeElement.querySelector("form") as HTMLFormElement;
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    fixture.detectChanges();
+    expect(form.getAttribute("aria-describedby")).toBe("product-registration-error");
+    expect(api.post).not.toHaveBeenCalled();
+
+    app.product = { ...app.product, name: "Arroz", unit: "KG", stock: 0.125 };
+    api.post.mockResolvedValueOnce(product({ unit: "KG", stock: 0.125 }));
+    await app.saveProduct();
+    expect(api.post).toHaveBeenCalledWith("product/insert", expect.objectContaining({ stock: 0.125 }));
+  });
+
   it("limpia los formularios al guardar productos y clientes", async () => {
     app.product.name = "Nuevo";
     api.post.mockResolvedValueOnce(product({ id: "created-product" }));

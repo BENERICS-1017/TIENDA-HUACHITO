@@ -1,3 +1,11 @@
+// Same magnitude and decimal limits as StoreSupport on the server.
+export function isStoreDecimal(value: unknown, decimals: number, allowZero = false): value is number {
+  const scale = 10 ** decimals;
+  return typeof value === "number" && Number.isFinite(value) &&
+    (allowZero ? value >= 0 : value > 0) && value <= 99_999_999 &&
+    Math.round(value * scale) / scale === value;
+}
+
 export function lineTotal(quantity: number, price: number): number {
   const thousandths = Math.round(quantity * 1000);
   const cents = Math.round(price * 100);
