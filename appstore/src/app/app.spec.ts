@@ -131,6 +131,30 @@ describe("App", () => {
     expect(app.productSearchTotalPages).toBe(1);
   });
 
+  it("rechaza el rango de precios inválido sin consultar ni cambiar la página y acepta cero", async () => {
+    app.productSearchPage = 1;
+    app.productSearchTotalPages = 3;
+    app.productSearchMinPrice = 10;
+    app.productSearchMaxPrice = 5;
+    await app.searchProductCatalog();
+    await app.changeProductSearchPage(1);
+
+    expect(app.productPriceRangeError).toContain("no puede superar");
+    expect(app.productSearchPage).toBe(1);
+    expect(api.searchProducts).not.toHaveBeenCalled();
+
+    app.productSearchMinPrice = -1;
+    await app.searchProductCatalog();
+    expect(api.searchProducts).not.toHaveBeenCalled();
+
+    app.productSearchMinPrice = 0;
+    await app.searchProductCatalog();
+    expect(api.searchProducts).toHaveBeenCalledWith(expect.objectContaining({
+      minPrice: 0, maxPrice: 5, page: 0,
+    }));
+    expect(app.productPriceRangeError).toBe("");
+  });
+
   it("busca clientes por nombre o teléfono y limita las sugerencias para el punto de venta", () => {
     app.customers = Array.from({ length: 40 }, (_, index) =>
       customer({

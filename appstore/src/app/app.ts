@@ -496,8 +496,7 @@ export class App {
     if (v === "inventory" && this.view === v) await this.loadHistory("stock");
   }
   async searchProductCatalog() {
-    this.productSearchPage = 0;
-    await this.loadProductSearch();
+    await this.loadProductSearch(0);
   }
   async clearProductSearch() {
     this.productSearchText = "";
@@ -510,20 +509,30 @@ export class App {
   async changeProductSearchPage(change: number) {
     const nextPage = this.productSearchPage + change;
     if (nextPage < 0 || nextPage >= this.productSearchTotalPages) return;
-    this.productSearchPage = nextPage;
-    await this.loadProductSearch();
+    await this.loadProductSearch(nextPage);
   }
-  private async loadProductSearch() {
-    await this.run(() => this.fetchProductSearch());
+  get productPriceRangeError() {
+    const min = this.productSearchMinPrice;
+    const max = this.productSearchMaxPrice;
+    if ([min, max].some((price) => price !== null && (!Number.isFinite(price) || price < 0))) {
+      return "Usa precios mayores o iguales a cero.";
+    }
+    return min !== null && max !== null && min > max
+      ? "El precio mínimo no puede superar al máximo."
+      : "";
   }
-  private async fetchProductSearch() {
+  private async loadProductSearch(page = this.productSearchPage) {
+    await this.run(() => this.fetchProductSearch(page));
+  }
+  private async fetchProductSearch(page = this.productSearchPage) {
+    if (this.productPriceRangeError) return;
     const result: ProductSearchPage = await this.api.searchProducts({
       text: this.productSearchText.trim() || undefined,
       category: this.productSearchCategory.trim() || undefined,
       minPrice: this.productSearchMinPrice ?? undefined,
       maxPrice: this.productSearchMaxPrice ?? undefined,
       inStock: this.productSearchInStock ?? undefined,
-      page: this.productSearchPage,
+      page,
       size: this.productSearchSize,
     });
     this.productSearchItems = result.items;

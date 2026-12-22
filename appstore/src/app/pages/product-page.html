@@ -86,6 +86,8 @@
     <label
       >Precio mínimo<input
         name="productSearchMinPrice"
+        [attr.aria-invalid]="!!app.productPriceRangeError"
+        [attr.aria-describedby]="app.productPriceRangeError ? 'product-price-range-error' : null"
         type="number"
         min="0"
         step="0.01"
@@ -94,6 +96,8 @@
     <label
       >Precio máximo<input
         name="productSearchMaxPrice"
+        [attr.aria-invalid]="!!app.productPriceRangeError"
+        [attr.aria-describedby]="app.productPriceRangeError ? 'product-price-range-error' : null"
         type="number"
         min="0"
         step="0.01"
@@ -119,6 +123,9 @@
       Limpiar
     </button>
   </form>
+  @if (app.productPriceRangeError; as error) {
+  <p id="product-price-range-error" class="line-error" role="status">{{ error }}</p>
+  }
   <p>
     {{app.productSearchTotalElements}} resultado(s)
     @if(app.productSearchTotalPages){
