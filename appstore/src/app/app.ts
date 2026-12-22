@@ -38,6 +38,7 @@ const RETRYABLE_PATHS = new Set([
   "credit/payment/insert", "inventory/adjust", "cash/expense",
 ]);
 type PendingOperation = { path: string; body: Record<string, unknown> };
+type ProductPhoto = { productId: string; productName: string; file: File };
 
 @Component({
   selector: "app-root",
@@ -104,6 +105,7 @@ export class App {
   expenseReason = "";
   product = { ...DEFAULT_PRODUCT };
   newProductImage: File | null = null;
+  failedProductPhotos: ProductPhoto[] = [];
   editingProductId = "";
   editProductPrice = 0;
   editProductStock = 0;
@@ -675,25 +677,42 @@ export class App {
       );
       this.product = { ...DEFAULT_PRODUCT };
       this.newProductImage = null;
-      await this.refresh();
       this.notice = "Producto registrado.";
       if (selectedImage) {
-        this.notice = "Producto registrado. Guardando su imagen...";
-        await this.saveProductImage(created.id, selectedImage);
-        this.notice = "Producto registrado con su imagen.";
+        const photo = { productId: created.id, productName: created.name, file: selectedImage };
+        try {
+          await this.saveProductImage(photo.productId, photo.file);
+          this.notice = "Producto registrado con su imagen.";
+        } catch (error) {
+          this.failedProductPhotos.push(photo);
+          this.error = "El producto ya existe, pero no se pudo subir su foto. " + this.message(error);
+        }
       }
+      try {
+        await this.refresh();
+      } catch {
+        this.notice += " No se pudo actualizar el catálogo.";
+      }
+    });
+  }
+  async retryProductPhoto(productId: string) {
+    const photo = this.failedProductPhotos.find((entry) => entry.productId === productId);
+    if (!photo) return;
+    await this.run(async () => {
+      await this.saveProductImage(photo.productId, photo.file);
+      this.notice = "Foto del producto actualizada.";
     });
   }
   selectNewProductImage(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
     this.newProductImage = input.files?.[0] ?? null;
+    input.value = "";
     if (
       this.newProductImage &&
       this.newProductImage.size > MAX_PRODUCT_IMAGE_SIZE
     ) {
       this.error = PRODUCT_IMAGE_SIZE_ERROR;
       this.newProductImage = null;
-      input.value = "";
       return;
     }
     this.error = "";
@@ -714,6 +733,7 @@ export class App {
   }
   private async saveProductImage(productId: string, image: File) {
     const updated = await this.api.uploadProductImage<Product>(productId, image);
+    this.failedProductPhotos = this.failedProductPhotos.filter((entry) => entry.productId !== productId);
     const replaceProduct = (product: Product) =>
       product.id === updated.id ? updated : product;
     this.products = this.products.map(replaceProduct);

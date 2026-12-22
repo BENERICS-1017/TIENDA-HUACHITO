@@ -607,6 +607,43 @@ describe("App", () => {
     expect(app.customer).toEqual({ name: "", phone: "" });
   });
 
+  it("reintenta la foto de un producto creado sin repetir el alta", async () => {
+    const created = product({ id: "nuevo" });
+    const photo = new File(["image"], "foto.png", { type: "image/png" });
+    app.product.name = created.name;
+    app.newProductImage = photo;
+    api.post.mockResolvedValueOnce(created);
+    api.uploadProductImage.mockRejectedValueOnce(new Error("Error al subir"));
+    await app.saveProduct();
+
+    expect(app.notice).toBe("Producto registrado.");
+    expect(app.error).toContain("no se pudo subir su foto");
+    expect(app.product.name).toBe("");
+    expect(app.failedProductPhotos[0]).toMatchObject({ productId: created.id, file: photo });
+
+    api.uploadProductImage.mockResolvedValueOnce({ ...created, imageUrl: "/api/foto.png" });
+    await app.retryProductPhoto(created.id);
+    expect(api.uploadProductImage).toHaveBeenCalledTimes(2);
+    expect(api.uploadProductImage).toHaveBeenLastCalledWith(created.id, photo);
+    expect(api.post).toHaveBeenCalledOnce();
+    expect(app.failedProductPhotos).toHaveLength(0);
+  });
+
+  it("intenta subir la foto del producto ya creado aunque luego falle el catálogo", async () => {
+    const created = product();
+    app.product.name = created.name;
+    app.newProductImage = new File(["image"], "arroz.png");
+    api.post.mockResolvedValueOnce(created);
+    api.uploadProductImage.mockResolvedValueOnce(created);
+    api.get.mockRejectedValueOnce(new Error("Catálogo temporalmente caído"));
+
+    await app.saveProduct();
+
+    expect(api.uploadProductImage).toHaveBeenCalledWith(created.id, expect.any(File));
+    expect(app.notice).toContain("Producto registrado con su imagen.");
+    expect(app.notice).toContain("No se pudo actualizar el catálogo.");
+  });
+
   it("uploads a product image and updates both catalog lists", async () => {
     const updated = product({ imageUrl: "/api/product-images/arroz.png" });
     const image = new File(["image"], "arroz.png", { type: "image/png" });

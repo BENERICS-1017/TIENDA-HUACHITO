@@ -74,6 +74,15 @@
   @if (productForm.submitted && app.productRegistrationError; as error) {
   <p id="product-registration-error" role="alert" class="line-error">{{ error }}</p>
   }
+  @for (photo of app.failedProductPhotos; track photo.productId) {
+  <div>
+    <p>Foto pendiente de {{ photo.productName }}: {{ photo.file.name }}</p>
+    <button type="button" class="secondary" [disabled]="app.busy"
+      (click)="app.retryProductPhoto(photo.productId)">
+      Reintentar foto de {{ photo.productName }}
+    </button>
+  </div>
+  }
 </section>
 }
 <section>
