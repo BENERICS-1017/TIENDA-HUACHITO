@@ -854,6 +854,38 @@ describe("App", () => {
     }));
   });
 
+  it("valida el envío de egresos antes de confirmar, incluso desde el formulario", async () => {
+    const confirmation = vi.spyOn(window, "confirm").mockClear().mockReturnValue(true);
+    api.get.mockImplementation(async (path: string) => path.startsWith("cash/summary")
+      ? { sales: { total: 0 }, profit: { gross: 0 }, cash: [], movements: [] }
+      : []);
+    await app.enter();
+    await app.switch("cash");
+    fixture.detectChanges();
+    const form = fixture.nativeElement.querySelector('[name="amount"]').closest("form") as HTMLFormElement;
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+
+    app.expense = 1.001;
+    app.expenseReason = "Luz";
+    submit();
+    app.expense = 1;
+    app.expenseReason = " ";
+    submit();
+    app.expenseReason = " Luz ";
+    app.expenseMethod = "CREDIT";
+    submit();
+    expect(confirmation).not.toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalled();
+
+    app.expenseMethod = "CASH";
+    submit();
+    await vi.waitFor(() => expect(api.post).toHaveBeenCalledWith("cash/expense", expect.objectContaining({
+      amount: 1, method: "CASH", reason: "Luz",
+    })));
+    expect(confirmation).toHaveBeenCalledOnce();
+    await fixture.whenStable();
+  });
+
   it("initializes the session, restores a pending operation and renders the app", async () => {
     localStorage.setItem(
       "store-pending-test-user",

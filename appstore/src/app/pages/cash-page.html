@@ -82,7 +82,8 @@
 
 <section>
   <h3>Registrar egreso</h3>
-  <form class="fields" (ngSubmit)="app.addExpense()">
+  <form #expenseForm="ngForm" class="fields" (ngSubmit)="app.addExpense()"
+    [attr.aria-describedby]="expenseForm.dirty && app.expenseError ? 'cash-expense-error' : null">
     <label>Monto (S/)<input name="amount" type="number" min="0.01" step="0.01" [(ngModel)]="app.expense" required /></label>
     <label>Motivo<input name="reason" [(ngModel)]="app.expenseReason" maxlength="150" required /></label>
     <label>
@@ -92,10 +93,13 @@
         <option value="TRANSFER">Transferencia</option>
       </select>
     </label>
-    <button type="submit" [disabled]="app.busy || !!app.pending || !(app.expense > 0) || !app.expenseReason.trim()">
+    <button type="submit" [disabled]="app.busy || !!app.pending || !!app.expenseError">
       Registrar egreso
     </button>
   </form>
+  @if (expenseForm.dirty && app.expenseError; as issue) {
+  <p id="cash-expense-error" class="line-error" role="status">{{ issue }}</p>
+  }
 </section>
 
 <section>

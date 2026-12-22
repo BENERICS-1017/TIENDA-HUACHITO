@@ -921,12 +921,25 @@ export class App {
         reason: this.reason.trim(),
       });
   }
+  get expenseError() {
+    if (!isStoreDecimal(this.expense, 2)) return "Ingresa un monto positivo con hasta dos decimales.";
+    const reason = this.expenseReason.trim();
+    if (!reason || reason.length > 150) return "Escribe un motivo de hasta 150 caracteres.";
+    return this.expenseMethod === "CASH" || this.expenseMethod === "TRANSFER"
+      ? ""
+      : "Elige efectivo o transferencia.";
+  }
   async addExpense() {
+    const issue = this.expenseError;
+    if (issue) {
+      this.error = issue;
+      return;
+    }
     if (confirm("¿Confirmar egreso?"))
       await this.write("cash/expense", {
         amount: this.expense,
         method: this.expenseMethod,
-        reason: this.expenseReason,
+        reason: this.expenseReason.trim(),
       });
   }
   async getSummary() {
