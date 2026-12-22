@@ -1,9 +1,10 @@
 import { Component, inject, ChangeDetectorRef } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { CommonModule } from "@angular/common";
 import { HttpErrorResponse } from "@angular/common/http";
 import { FormsModule } from "@angular/forms";
 import { ButtonModule } from "primeng/button";
-import { Router, RouterOutlet } from "@angular/router";
+import { NavigationEnd, PRIMARY_OUTLET, Router, RouterOutlet } from "@angular/router";
 import { KeycloakService } from "./service/keycloak.service";
 import { StoreApiService } from "./service/store-api.service";
 import {
@@ -105,6 +106,17 @@ export class App {
   customer = { name: "", phone: "" };
   seller = { name: "", username: "", email: "", password: "" };
   pending: { path: string; body: any } | null = null;
+  private viewLoad = Promise.resolve();
+  private viewLoadDeferred = false;
+
+  constructor() {
+    this.router.events.pipe(takeUntilDestroyed()).subscribe((event) => {
+      if (event instanceof NavigationEnd && this.ready) {
+        this.viewLoad = this.syncView();
+        this.cdr.markForCheck();
+      }
+    });
+  }
   get menu() {
     return this.auth.admin
       ? [
@@ -339,15 +351,7 @@ export class App {
   private async initialize(): Promise<void> {
     try {
       await this.auth.init();
-      const requestedView = this.router.url
-        .split("?")[0]
-        .replace(/^\/|\/$/g, "");
-      if (this.menu.some(([key]) => key === requestedView)) {
-        this.view = requestedView;
-      } else {
-        this.view = "sale";
-        await this.router.navigateByUrl("/sale");
-      }
+      this.view = await this.authorizedView();
       const p = localStorage.getItem("store-pending-" + this.auth.name);
       if (p) this.pending = JSON.parse(p);
       await this.refresh();
@@ -406,17 +410,41 @@ export class App {
     } finally {
       this.busy = false;
       this.cdr.markForCheck();
+      if (this.viewLoadDeferred) {
+        this.viewLoadDeferred = false;
+        await this.loadView(this.view);
+      }
     }
   }
   async switch(v: string) {
     if (!this.menu.some(([key]) => key === v)) return;
-    this.view = v;
+    await this.router.navigateByUrl("/" + v);
+    await (this.ready ? this.viewLoad : this.syncView());
+  }
+  private async authorizedView() {
+    const url = this.router.parseUrl(this.router.url);
+    const route = url.root.children[PRIMARY_OUTLET]?.segments[0]?.path;
+    if (route && this.menu.some(([key]) => key === route)) return route;
+    await this.router.navigateByUrl("/sale", { replaceUrl: true });
+    return "sale";
+  }
+  private async syncView() {
+    const view = await this.authorizedView();
+    if (view === this.view) return;
+    this.view = view;
     this.error = "";
     this.notice = "";
-    await this.router.navigateByUrl("/" + v);
+    this.cdr.markForCheck();
+    if (this.busy) {
+      this.viewLoadDeferred = true;
+      return;
+    }
+    await this.loadView(view);
+  }
+  private async loadView(v: string) {
     if (v === "product" || v === "inventory") await this.loadProductSearch();
     if (v === "cash") await this.loadSummary();
-    if (v === "inventory") await this.loadHistory("stock");
+    if (v === "inventory" && this.view === v) await this.loadHistory("stock");
   }
   async searchProductCatalog() {
     this.productSearchPage = 0;

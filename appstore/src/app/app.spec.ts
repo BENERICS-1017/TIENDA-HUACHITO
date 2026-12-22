@@ -456,6 +456,22 @@ describe("App", () => {
     expect(app.router.url).toBe("/sale");
   });
 
+  it("sincroniza navegación externa, fragmento y menú para Productos e Inventario", async () => {
+    await app.enter();
+    await app.switch("product");
+    await app.switch("inventory");
+    expect(app.view).toBe("inventory");
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[aria-current="page"]').textContent).toContain("Inventario");
+
+    await app.router.navigateByUrl("/product?origen=historial#existencias");
+    await vi.waitFor(() => expect(app.view).toBe("product"));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[aria-current="page"]').textContent).toContain("Productos");
+    expect(fixture.nativeElement.textContent).toContain("Nuevo producto");
+    expect(fixture.nativeElement.textContent).not.toContain("Ajuste de inventario");
+  });
+
   it("impide registrar compras incompletas y calcula el total válido", () => {
     app.addPurchase();
     expect(app.purchaseItems).toHaveLength(0);
