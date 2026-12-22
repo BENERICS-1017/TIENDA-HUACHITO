@@ -880,12 +880,31 @@ export class App {
         method: this.paymentMethod,
       });
   }
+  get adjustmentQuantityStep() {
+    return this.find(this.adjustProduct)?.unit === "KG" ? 0.001 : 1;
+  }
+  get adjustmentError() {
+    if (!this.find(this.adjustProduct)?.active) return "Selecciona un producto disponible.";
+    const byWeight = this.adjustmentQuantityStep === 0.001;
+    if (!isStoreDecimal(Math.abs(this.adjustQty), byWeight ? 3 : 0)) {
+      return byWeight
+        ? "Ingresa un peso distinto de cero con hasta tres decimales."
+        : "Ingresa una cantidad entera distinta de cero.";
+    }
+    const reason = this.reason.trim();
+    return reason && reason.length <= 150 ? "" : "Escribe un motivo de hasta 150 caracteres.";
+  }
   async adjust() {
+    const issue = this.adjustmentError;
+    if (issue) {
+      this.error = issue;
+      return;
+    }
     if (confirm("¿Confirmar ajuste de inventario?"))
       await this.write("inventory/adjust", {
         productId: this.adjustProduct,
         quantity: this.adjustQty,
-        reason: this.reason,
+        reason: this.reason.trim(),
       });
   }
   async addExpense() {

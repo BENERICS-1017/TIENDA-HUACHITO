@@ -804,6 +804,30 @@ describe("App", () => {
     );
   });
 
+  it("valida los ajustes antes de confirmar y conserva las salidas por peso", async () => {
+    const confirmation = vi.spyOn(window, "confirm").mockClear().mockReturnValue(true);
+    app.products = [product(), product({ id: "p2", unit: "KG" })];
+    app.adjustProduct = "p1";
+    app.reason = "Merma";
+    for (const invalid of [0, -0.125]) {
+      app.adjustQty = invalid;
+      await app.adjust();
+    }
+    app.adjustProduct = "p2";
+    app.adjustQty = -0.125;
+    app.reason = "  ";
+    await app.adjust();
+    expect(confirmation).not.toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalled();
+
+    app.reason = " Merma ";
+    await app.adjust();
+    expect(confirmation).toHaveBeenCalledOnce();
+    expect(api.post).toHaveBeenCalledWith("inventory/adjust", expect.objectContaining({
+      productId: "p2", quantity: -0.125, reason: "Merma",
+    }));
+  });
+
   it("initializes the session, restores a pending operation and renders the app", async () => {
     localStorage.setItem(
       "store-pending-test-user",

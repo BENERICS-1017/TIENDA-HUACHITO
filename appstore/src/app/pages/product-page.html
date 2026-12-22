@@ -300,17 +300,21 @@
   <label
     >Cantidad (+ entrada / − salida)<input
       type="number"
-      step="0.001"
+      [step]="app.adjustmentQuantityStep"
+      [attr.aria-describedby]="app.adjustProduct && app.adjustmentError ? 'inventory-adjustment-error' : null"
       [(ngModel)]="app.adjustQty"
   /></label>
-  <label>Motivo<input [(ngModel)]="app.reason" /></label>
+  <label>Motivo<input maxlength="150" [(ngModel)]="app.reason" /></label>
   <button
-    [disabled]="app.busy||!!app.pending||!app.adjustProduct||!app.reason||!app.adjustQty"
+    [disabled]="app.busy||!!app.pending||!!app.adjustmentError"
     (click)="app.adjust()"
   >
     Registrar ajuste
   </button>
   </div>
+  @if (app.adjustProduct && app.adjustmentError; as issue) {
+  <p id="inventory-adjustment-error" class="line-error" role="status">{{ issue }}</p>
+  }
 </section>
 <section>
   <div class="heading">
