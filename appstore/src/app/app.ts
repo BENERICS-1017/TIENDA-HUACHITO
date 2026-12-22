@@ -1,4 +1,4 @@
-import { Component, inject, ChangeDetectorRef } from "@angular/core";
+import { Component, inject, ChangeDetectorRef, ElementRef } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { CommonModule } from "@angular/common";
 import { HttpErrorResponse } from "@angular/common/http";
@@ -50,6 +50,7 @@ export class App {
   auth = inject(KeycloakService);
   api = inject(StoreApiService);
   router = inject(Router);
+  private host = inject<ElementRef<HTMLElement>>(ElementRef);
   ready = false;
   started = false;
   connecting = false;
@@ -119,6 +120,11 @@ export class App {
 
   get pendingRecoveryRequired() {
     return this.unreadablePending !== null;
+  }
+
+  skipToMain(event: MouseEvent) {
+    event.preventDefault();
+    this.host.nativeElement.querySelector<HTMLElement>("#main-content")?.focus();
   }
 
   private get pendingKey() {

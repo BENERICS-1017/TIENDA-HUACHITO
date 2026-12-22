@@ -332,6 +332,25 @@ describe("App", () => {
     expect(app.creditAllocationMatchesBalance).toBe(true);
   });
 
+  it("permite saltar al contenido principal de la portada y del módulo activo", async () => {
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const shortcut = host.querySelector<HTMLAnchorElement>(".skip-link")!;
+    expect(host.firstElementChild).toBe(shortcut);
+    shortcut.focus();
+    expect(document.activeElement).toBe(shortcut);
+    shortcut.click();
+    expect(document.activeElement).toBe(host.querySelector("#main-content"));
+
+    await app.enter();
+    await app.switch("credit");
+    fixture.detectChanges();
+    shortcut.focus();
+    shortcut.click();
+    expect(document.activeElement).toBe(host.querySelector("#main-content"));
+    expect(app.router.url).toBe("/credit");
+  });
+
   it("muestra la portada pública y solo inicia sesión al elegir ingresar", async () => {
     fixture.detectChanges();
     expect(

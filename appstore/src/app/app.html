@@ -1,3 +1,4 @@
+<a class="skip-link" href="#main-content" (click)="skipToMain($event)">Saltar al contenido principal</a>
 @if(!started){
 <header class="landing-header">
   <a class="brand" href="/" aria-label="Huachito, inicio"
@@ -19,7 +20,7 @@
   }
 </header>
 } @if(!started){
-<main class="landing-main">
+<main class="landing-main" id="main-content" tabindex="-1">
   <section class="landing-hero">
     <div class="hero-copy">
       <p class="hero-eyebrow">VENTAS Y CRÉDITOS EN UN SOLO LUGAR</p>
@@ -88,7 +89,7 @@
   </footer>
 </main>
 } @else if(!ready){
-<main>
+<main id="main-content" tabindex="-1">
   <p>Conectando con el sistema local...</p>
   @if(connecting){
   <p>Abriendo el acceso seguro...</p>
@@ -107,7 +108,7 @@
     {{m[1]}}</button
   >}
 </nav>
-<main>
+<main id="main-content" tabindex="-1">
   @if(error){
   <div class="error" role="alert">{{error}}</div>
   }@if(notice){
