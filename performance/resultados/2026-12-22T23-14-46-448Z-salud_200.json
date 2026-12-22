@@ -1,0 +1,19 @@
+{
+  "end": "2026-12-22T23:14:46.448Z",
+  "scenario": "salud_200",
+  "endpoint": "GET /api/health",
+  "vus": 200,
+  "durationMs": 15098.9751,
+  "requests": 3000,
+  "rps": 198.68898253895392,
+  "avgMs": 1.1392927000000048,
+  "p95Ms": 3.7012,
+  "errorRate": 0,
+  "checkRate": 1,
+  "thresholds": {
+    "checks rate==1": true,
+    "http_req_duration p(95)<=500": true,
+    "http_reqs count>=200": true,
+    "http_req_failed rate==0": true
+  }
+}
