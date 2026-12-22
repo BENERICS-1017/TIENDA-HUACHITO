@@ -120,6 +120,12 @@
     </button>
   </div>
   }
+  @if (pendingRecoveryRequired && !busy) {
+  <div class="error" role="alert">
+    No se pudo leer una operación guardada. Revisa el historial antes de volver a ingresarla.
+    <button type="button" (click)="archiveUnreadablePending()">Archivar registro dañado</button>
+  </div>
+  }
   @if (busy) {
     <p class="loading-status" role="status">Procesando…</p>
   }

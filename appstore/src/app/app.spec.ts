@@ -722,6 +722,34 @@ describe("App", () => {
     );
   });
 
+  it.each(['{"path":', '{"path":"sale/insert","body":null}'])(
+    "inicia sin reenviar el registro local no recuperable %s y permite archivarlo explícitamente",
+    async (raw) => {
+      localStorage.setItem("store-pending-test-user", raw);
+      await app.enter();
+      await app.retry();
+      await app.write("sale/insert", {});
+
+      expect(app.ready).toBe(true);
+      expect(app.pending).toBeNull();
+      expect(app.pendingRecoveryRequired).toBe(true);
+      expect(api.post).not.toHaveBeenCalled();
+      expect(localStorage.getItem("store-pending-test-user")).toBe(raw);
+
+      const confirmation = vi.spyOn(window, "confirm").mockClear().mockReturnValueOnce(false).mockReturnValueOnce(true);
+      await app.archiveUnreadablePending();
+      expect(app.pendingRecoveryRequired).toBe(true);
+      await app.archiveUnreadablePending();
+      expect(confirmation).toHaveBeenCalledTimes(2);
+      expect(app.pendingRecoveryRequired).toBe(false);
+      expect(localStorage.getItem("store-pending-test-user")).toBeNull();
+      const archiveKey = Object.keys(localStorage).find((key) => key.startsWith("store-pending-test-user-archived-"));
+      expect(archiveKey).toBeDefined();
+      expect(localStorage.getItem(archiveKey!)).toBe(raw);
+      expect(api.post).not.toHaveBeenCalled();
+    },
+  );
+
   it("shows initialization errors and warns when refreshed data cannot be loaded after a write", async () => {
     auth.init.mockRejectedValueOnce(new Error("No autorizado"));
     await app.enter();

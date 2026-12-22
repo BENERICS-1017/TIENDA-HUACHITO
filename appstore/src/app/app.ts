@@ -33,6 +33,11 @@ const DEFAULT_PRODUCT = {
 };
 const MAX_PRODUCT_IMAGE_SIZE = 5 * 1024 * 1024;
 const PRODUCT_IMAGE_SIZE_ERROR = "La imagen debe pesar como máximo 5 MB.";
+const RETRYABLE_PATHS = new Set([
+  "sale/insert", "purchase/insert", "product/update",
+  "credit/payment/insert", "inventory/adjust", "cash/expense",
+]);
+type PendingOperation = { path: string; body: Record<string, unknown> };
 
 @Component({
   selector: "app-root",
@@ -105,9 +110,18 @@ export class App {
   editProductReason = "";
   customer = { name: "", phone: "" };
   seller = { name: "", username: "", email: "", password: "" };
-  pending: { path: string; body: any } | null = null;
+  pending: PendingOperation | null = null;
+  private unreadablePending: string | null = null;
   private viewLoad = Promise.resolve();
   private viewLoadDeferred = false;
+
+  get pendingRecoveryRequired() {
+    return this.unreadablePending !== null;
+  }
+
+  private get pendingKey() {
+    return "store-pending-" + this.auth.name;
+  }
 
   constructor() {
     this.router.events.pipe(takeUntilDestroyed()).subscribe((event) => {
@@ -325,7 +339,7 @@ export class App {
     const validPayment = this.method === "CREDIT"
       ? this.selectedSaleCustomer?.active
       : this.method === "CASH" || this.method === "TRANSFER";
-    return !this.busy && !this.pending && this.cart.length > 0 &&
+    return !this.busy && !this.pending && !this.pendingRecoveryRequired && this.cart.length > 0 &&
       validPayment && this.cart.every((line) => this.saleQuantityValid(line));
   }
   get cashIncome() {
@@ -352,8 +366,7 @@ export class App {
     try {
       await this.auth.init();
       this.view = await this.authorizedView();
-      const p = localStorage.getItem("store-pending-" + this.auth.name);
-      if (p) this.pending = JSON.parse(p);
+      this.restorePending();
       await this.refresh();
       this.ready = true;
       if (this.view === "cash") await this.loadSummary();
@@ -363,6 +376,42 @@ export class App {
     } finally {
       this.cdr.markForCheck();
     }
+  }
+  private restorePending(): void {
+    const raw = localStorage.getItem(this.pendingKey);
+    this.pending = null;
+    this.unreadablePending = null;
+    if (raw === null) return;
+    try {
+      const saved: unknown = JSON.parse(raw);
+      if (typeof saved === "object" && saved !== null &&
+          "path" in saved && typeof saved.path === "string" && RETRYABLE_PATHS.has(saved.path) &&
+          "body" in saved && typeof saved.body === "object" && saved.body !== null &&
+          !Array.isArray(saved.body) && "operationId" in saved.body &&
+          typeof saved.body.operationId === "string" && saved.body.operationId.trim()) {
+        this.pending = { path: saved.path, body: saved.body };
+        return;
+      }
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+    this.unreadablePending = raw;
+  }
+  async archiveUnreadablePending() {
+    const raw = this.unreadablePending;
+    if (raw === null || this.busy ||
+        !confirm("¿Confirmas que revisaste el historial antes de habilitar nuevas operaciones?")) return;
+
+    await this.run(async () => {
+      if (localStorage.getItem(this.pendingKey) !== raw) {
+        this.restorePending();
+        return;
+      }
+      localStorage.setItem(`${this.pendingKey}-archived-${newOperationId()}`, raw);
+      localStorage.removeItem(this.pendingKey);
+      this.unreadablePending = null;
+      this.notice = "Registro local archivado. Ya puedes continuar.";
+    });
   }
   async refresh() {
     [this.products, this.customers, this.topProducts] = await Promise.all([
@@ -504,6 +553,10 @@ export class App {
     this.cart.splice(i, 1);
   }
   async write(path: string, body: any) {
+    if (this.pendingRecoveryRequired) {
+      this.error = "Revisa el registro local dañado antes de iniciar otra operación.";
+      return;
+    }
     if (this.pending) {
       this.error =
         "Existe una operación pendiente. Verifícala antes de continuar.";
@@ -517,7 +570,7 @@ export class App {
         ),
       };
       localStorage.setItem(
-        "store-pending-" + this.auth.name,
+        this.pendingKey,
         JSON.stringify(request),
       );
       this.pending = request;
@@ -553,7 +606,7 @@ export class App {
     }
   }
   clearPending() {
-    localStorage.removeItem("store-pending-" + this.auth.name);
+    localStorage.removeItem(this.pendingKey);
     this.pending = null;
   }
   async retry() {
