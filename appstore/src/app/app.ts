@@ -629,22 +629,51 @@ export class App {
     });
   }
   addPurchase() {
-    if (
-      !this.purchaseProduct ||
-      this.purchaseQty <= 0 ||
-      this.purchaseCost <= 0
-    )
-      return;
-    this.purchaseItems.push({
+    const line = {
       productId: this.purchaseProduct,
       quantity: this.purchaseQty,
       cost: this.purchaseCost,
-    });
+    };
+    const issue = this.purchaseLineIssue(line);
+    if (issue || this.purchaseItems.length >= 200) {
+      this.error = issue || "Una compra admite hasta 200 líneas.";
+      return;
+    }
+    this.error = "";
+    this.purchaseItems.push(line);
+  }
+  get purchaseQuantityStep() {
+    return this.find(this.purchaseProduct)?.unit === "KG" ? 0.001 : 1;
+  }
+  private purchaseLineIssue(line: SaleLine) {
+    const product = this.find(line.productId);
+    if (!product?.active) return "Selecciona un producto disponible.";
+    const byWeight = product.unit === "KG";
+    if (!isStoreDecimal(line.quantity, byWeight ? 3 : 0)) {
+      return byWeight
+        ? "Ingresa un peso positivo con hasta tres decimales."
+        : "Ingresa una cantidad entera positiva.";
+    }
+    return isStoreDecimal(line.cost, 2) ? "" : "Ingresa un costo positivo con hasta dos decimales.";
   }
   async buy() {
-    if (this.purchaseItems.length && confirm("¿Confirmar compra al contado?"))
+    const supplier = this.supplier.trim();
+    if (!supplier || supplier.length > 150) {
+      this.error = "Escribe un proveedor de hasta 150 caracteres.";
+      return;
+    }
+    if (!this.purchaseItems.length || this.purchaseItems.length > 200) {
+      this.error = "Agrega de 1 a 200 líneas de productos.";
+      return;
+    }
+    const issue = this.purchaseItems.map((line) => this.purchaseLineIssue(line)).find(Boolean);
+    if (issue) {
+      this.error = issue;
+      return;
+    }
+    if (confirm("¿Confirmar compra al contado?"))
       await this.write("purchase/insert", {
-        supplier: this.supplier,
+        supplier,
         items: this.purchaseItems,
       });
   }

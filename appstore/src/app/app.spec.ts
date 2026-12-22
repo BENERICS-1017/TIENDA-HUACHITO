@@ -497,6 +497,7 @@ describe("App", () => {
   });
 
   it("impide registrar compras incompletas y calcula el total válido", () => {
+    app.products = [product()];
     app.addPurchase();
     expect(app.purchaseItems).toHaveLength(0);
 
@@ -508,6 +509,25 @@ describe("App", () => {
       { productId: "p1", quantity: 2, cost: 3.5 },
     ]);
     expect(app.purchaseTotal).toBe(7);
+  });
+
+  it("acepta peso en kilos y rechaza fracciones de unidad al agregar o enviar la compra", async () => {
+    const confirmation = vi.spyOn(window, "confirm").mockClear();
+    app.products = [product(), product({ id: "p2", unit: "KG" })];
+    app.purchaseProduct = "p1";
+    app.purchaseQty = 0.125;
+    app.addPurchase();
+    expect(app.error).toContain("entera");
+    expect(app.purchaseItems).toHaveLength(0);
+
+    app.purchaseProduct = "p2";
+    app.addPurchase();
+    expect(app.purchaseItems).toEqual([{ productId: "p2", quantity: 0.125, cost: 1 }]);
+    app.supplier = "Proveedor";
+    app.purchaseItems[0].productId = "p1";
+    await app.buy();
+    expect(confirmation).not.toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalled();
   });
 
   it("guarda y confirma operaciones pendientes, luego limpia el carrito", async () => {
@@ -739,7 +759,7 @@ describe("App", () => {
   it("envía compras, pagos de crédito, ajustes y egresos confirmados", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     app.products = [product()];
-    api.get.mockResolvedValue([]);
+    api.get.mockImplementation(async (path: string) => path === "product/getall" ? [product()] : []);
 
     app.cart = [{ productId: "p1", quantity: 1 }];
     await app.sell();
