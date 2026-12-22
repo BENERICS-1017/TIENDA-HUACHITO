@@ -779,6 +779,7 @@ describe("App", () => {
 
     app.selected = "c1";
     app.payment = 5;
+    app.credit = { customer: customer({ balance: 5 }), sales: [], details: [], payments: [] };
     await app.pay();
     expect(api.post).toHaveBeenLastCalledWith(
       "credit/payment/insert",
@@ -825,6 +826,31 @@ describe("App", () => {
     expect(confirmation).toHaveBeenCalledOnce();
     expect(api.post).toHaveBeenCalledWith("inventory/adjust", expect.objectContaining({
       productId: "p2", quantity: -0.125, reason: "Merma",
+    }));
+  });
+
+  it("solo confirma abonos válidos para la cuenta en pantalla y acepta el saldo exacto", async () => {
+    const confirmation = vi.spyOn(window, "confirm").mockClear().mockReturnValue(true);
+    app.selected = "c1";
+    app.credit = { customer: customer({ id: "c2", balance: 10 }), sales: [], details: [], payments: [] };
+    app.payment = 10;
+    await app.pay();
+    app.credit.customer = customer({ balance: 10 });
+    for (const amount of [10.01, 0.001, 0]) {
+      app.payment = amount;
+      await app.pay();
+    }
+    app.payment = 10;
+    app.paymentMethod = "CREDIT";
+    await app.pay();
+    expect(confirmation).not.toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalled();
+
+    app.paymentMethod = "TRANSFER";
+    await app.pay();
+    expect(confirmation).toHaveBeenCalledOnce();
+    expect(api.post).toHaveBeenCalledWith("credit/payment/insert", expect.objectContaining({
+      customerId: "c1", amount: 10, method: "TRANSFER",
     }));
   });
 

@@ -872,8 +872,22 @@ export class App {
     this.customerId = "";
     this.saleCustomerQuery = "";
   }
+  get paymentError() {
+    const account = this.credit;
+    if (!account || account.customer.id !== this.selected) return "Consulta el saldo del cliente antes de abonar.";
+    if (!isStoreDecimal(this.payment, 2)) return "Ingresa un abono positivo con hasta dos decimales.";
+    if (this.payment > account.customer.balance) return "El abono no puede superar el saldo pendiente.";
+    return this.paymentMethod === "CASH" || this.paymentMethod === "TRANSFER"
+      ? ""
+      : "Elige efectivo o transferencia.";
+  }
   async pay() {
-    if (this.selected && this.payment > 0 && confirm("¿Confirmar abono?"))
+    const issue = this.paymentError;
+    if (issue) {
+      this.error = issue;
+      return;
+    }
+    if (confirm("¿Confirmar abono?"))
       await this.write("credit/payment/insert", {
         customerId: this.selected,
         amount: this.payment,
